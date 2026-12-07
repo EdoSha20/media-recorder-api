@@ -3044,4 +3044,332 @@
             animation: none;
         }
     }
+
+    /* =========================================
+   PROFESSIONAL STUDIO – DESIGN IMPROVEMENTS
+   ========================================= */
+
+:global(html),
+:global(body) {
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    background: #191b1c;
+}
+
+/* Besserer Textkontrast */
+
+.studio {
+    --muted: #a4adaf;
+}
+
+.property-note,
+.standby-content p,
+.empty-files span,
+.field-caption,
+.session-strip span,
+.monitor-footer,
+.file-table-heading {
+    color: #a4adaf;
+}
+
+/* Kompaktere Navigation */
+
+.titlebar {
+    height: 56px;
+    min-height: 56px;
+    padding: 0 18px;
+    flex-shrink: 0;
+}
+
+.brand-icon {
+    width: 34px;
+    height: 34px;
+}
+
+.brand h1 {
+    font-size: 19px;
+}
+
+.brand p {
+    font-size: 8px;
+    margin-top: 3px;
+}
+
+.toolbar {
+    min-height: 44px;
+    padding: 5px 12px;
+    flex-shrink: 0;
+}
+
+.mode-switch button {
+    padding: 6px 15px;
+}
+
+/* Kompaktere Panel-Überschriften */
+
+.panel-heading,
+.editor-tabs {
+    min-height: 36px;
+    flex-shrink: 0;
+}
+
+.editor-heading {
+    min-height: 32px;
+    flex-shrink: 0;
+}
+
+/* Kompaktere Einstellungen */
+
+.property-section {
+    padding: 13px;
+}
+
+.property-heading {
+    margin-bottom: 12px;
+}
+
+.field {
+    margin-bottom: 12px;
+}
+
+.field select {
+    padding: 8px;
+}
+
+.quality-option {
+    padding: 8px 10px;
+}
+
+.property-note {
+    margin-top: 8px;
+}
+
+/* Verbesserte Aufnahmeleiste */
+
+.transport {
+    padding: 14px 18px;
+    flex-shrink: 0;
+    background: #282b2c;
+    border-top: 1px solid #3b4042;
+}
+
+.timecode {
+    font-size: 30px;
+    letter-spacing: -1px;
+}
+
+.transport-controls {
+    gap: 8px;
+}
+
+.transport-button {
+    width: 43px;
+    height: 40px;
+}
+
+.record-button {
+    width: 54px;
+    height: 40px;
+}
+
+.record-button span {
+    width: 21px;
+    height: 21px;
+}
+
+.record-button:hover:not(:disabled) {
+    background: #60343a;
+    box-shadow: 0 0 12px #e34d5520;
+}
+
+/* Kompaktere Session-Informationen */
+
+.session-strip {
+    padding: 10px 15px;
+    flex-shrink: 0;
+}
+
+.monitor-footer,
+.statusbar {
+    flex-shrink: 0;
+}
+
+/* Professionelles Scrollbar-Design */
+
+.file-list,
+.properties-panel {
+    scrollbar-width: thin;
+    scrollbar-color: #484e50 #242627;
+}
+
+.file-list::-webkit-scrollbar,
+.properties-panel::-webkit-scrollbar {
+    width: 6px;
+}
+
+.file-list::-webkit-scrollbar-track,
+.properties-panel::-webkit-scrollbar-track {
+    background: #242627;
+}
+
+.file-list::-webkit-scrollbar-thumb,
+.properties-panel::-webkit-scrollbar-thumb {
+    background: #484e50;
+    border-radius: 3px;
+}
+
+/* Desktop: gesamtes Studio im Browserfenster */
+
+@media (min-width: 1001px) {
+
+    :global(body) {
+        overflow: hidden;
+    }
+
+    .studio {
+        height: 100dvh;
+        min-height: 0;
+        overflow: hidden;
+    }
+
+    .workspace {
+        flex: 1;
+        min-height: 0;
+        overflow: hidden;
+        grid-template-rows: minmax(0, 1fr);
+        grid-template-columns:
+            220px
+            minmax(0, 1fr)
+            260px;
+    }
+
+    .files-panel {
+        min-height: 0;
+        overflow: hidden;
+    }
+
+    .file-list {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+    }
+
+    .files-bottom {
+        flex-shrink: 0;
+    }
+
+    .properties-panel {
+        min-height: 0;
+        overflow-y: auto;
+        overflow-x: hidden;
+    }
+
+    .properties-panel > * {
+        flex-shrink: 0;
+    }
+
+    .properties-panel > .panel-heading {
+        position: sticky;
+        top: 0;
+        z-index: 5;
+    }
+
+    .editor {
+        min-height: 0;
+        overflow: hidden;
+    }
+
+    .monitor {
+        flex: 1;
+        min-height: 0;
+        overflow: auto;
+    }
+
+    .standby-content {
+        padding: 15px;
+    }
+
+    .standby-icon {
+        width: 62px;
+        height: 62px;
+        margin-bottom: 14px;
+    }
+
+    .standby-content p {
+        margin: 8px 0 18px;
+    }
+
+    .transport {
+        flex-wrap: nowrap;
+    }
+
+    .error-message {
+        flex-shrink: 0;
+        max-height: 90px;
+        overflow-y: auto;
+    }
+
+    .statusbar {
+        min-height: 27px;
+    }
+}
+
+/* Kleinere Laptops */
+
+@media (min-width: 1001px) and (max-width: 1250px) {
+
+    .workspace {
+        grid-template-columns:
+            190px
+            minmax(0, 1fr)
+            230px;
+    }
+
+    .transport-description {
+        display: none;
+    }
+
+    .transport {
+        gap: 10px;
+        padding: 12px;
+    }
+}
+
+/* Kleine Bildschirmhöhe */
+
+@media (min-width: 1001px) and (max-height: 700px) {
+
+    .session-strip {
+        display: none;
+    }
+
+    .standby-icon {
+        width: 48px;
+        height: 48px;
+        margin-bottom: 10px;
+    }
+
+    .standby-content h2 {
+        font-size: 16px;
+    }
+
+    .transport {
+        padding: 10px 15px;
+    }
+}
+
+/* Tablets und Smartphones */
+
+@media (max-width: 1000px) {
+
+    :global(body) {
+        overflow: auto;
+    }
+
+    .studio {
+        min-height: 100dvh;
+        height: auto;
+    }
+}
 </style>
