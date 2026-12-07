@@ -1,7 +1,7 @@
 
 <script>
     import { onMount, onDestroy } from 'svelte';
-    import AudioVisualizer from '$lib/AudioVisualizer.svelte';
+    import AudioVisualizer from '#lib/AudioVisualizer.svelte';
 
     import {
         AudioLines, Video, VideoOff, Mic, MicOff,
