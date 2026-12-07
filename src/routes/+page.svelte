@@ -13,7 +13,10 @@
         Download,
         FolderOpen,
         AlertCircle,
-        Trash2
+        Trash2,
+        Pause,
+        Play,
+        Clock
     } from 'lucide-svelte';
 
     let video;
@@ -24,7 +27,9 @@
     let recorder;
     let chunks = [];
     let recording = $state(false);
+    let paused = $state(false);
     let starting = $state(false);
+    let processing = $state(false);
     let destroyed = false;
 
     let mediaUrl = $state('');
@@ -32,6 +37,46 @@
     let recordedMode = $state('video');
     let fileSize = $state('');
     let fileFormat = $state('');
+
+    // Timer
+    let seconds = $state(0);
+    let recordedDuration = $state(0);
+    let timer;
+    let startedAt = 0;
+    let elapsed = 0;
+
+    // Sekunden als HH:MM:SS anzeigen
+    function formatTime(seconds) {
+        const h = Math.floor(seconds / 3600);
+        const m = Math.floor(seconds / 60) % 60;
+        const s = seconds % 60;
+
+        return [h, m, s]
+            .map(n => String(n).padStart(2, '0'))
+            .join(':');
+    }
+
+    // Timer starten
+    function startTimer() {
+        startedAt = performance.now();
+
+        timer = setInterval(() => {
+            seconds = Math.floor(
+                (elapsed + performance.now() - startedAt) / 1000
+            );
+        }, 200);
+    }
+
+    // Timer stoppen
+    function stopTimer() {
+        if (timer !== undefined) {
+            elapsed += performance.now() - startedAt;
+            seconds = Math.floor(elapsed / 1000);
+
+            clearInterval(timer);
+            timer = undefined;
+        }
+    }
 
     // Kamera und Mikrofon starten
     async function startMedia() {
@@ -78,6 +123,9 @@
         try {
             error = '';
             chunks = [];
+            seconds = 0;
+            elapsed = 0;
+            paused = false;
 
             recorder = new MediaRecorder(stream);
 
@@ -89,10 +137,15 @@
 
             recorder.onerror = () => {
                 error = 'An error occurred during recording.';
+                stopTimer();
             };
 
             recorder.onstop = () => {
+                stopTimer();
+
                 recording = false;
+                paused = false;
+                processing = false;
 
                 if (destroyed) return;
 
@@ -111,6 +164,7 @@
 
                 mediaUrl = URL.createObjectURL(blob);
                 recordedMode = mode;
+                recordedDuration = seconds;
 
                 // Dateiformat bestimmen
                 if (blob.type.includes('mp4')) {
@@ -123,22 +177,39 @@
 
                 fileName = `recording.${fileFormat.toLowerCase()}`;
 
-                // Dateigröße berechnen
                 fileSize = (blob.size / 1024 / 1024).toFixed(2) + ' MB';
             };
 
             recorder.start();
             recording = true;
 
+            startTimer();
+
         } catch {
             error = 'Could not start recording.';
         }
     }
 
+    // Aufnahme pausieren oder fortsetzen
+    function togglePause() {
+        if (recorder.state === 'recording') {
+            recorder.pause();
+            paused = true;
+            stopTimer();
+
+        } else if (recorder.state === 'paused') {
+            recorder.resume();
+            paused = false;
+            startTimer();
+        }
+    }
+
     // Aufnahme stoppen
     function stopRecording() {
-        if (recorder && recorder.state === 'recording') {
+        if (recorder && recorder.state !== 'inactive') {
             recorder.stop();
+            stopTimer();
+            processing = true;
         }
     }
 
@@ -152,12 +223,15 @@
         fileName = '';
         fileSize = '';
         fileFormat = '';
+        recordedDuration = 0;
     }
 
     // Ressourcen freigeben
     onDestroy(() => {
         destroyed = true;
+
         stopRecording();
+        stopTimer();
         stopMedia();
         deleteRecording();
     });
@@ -221,7 +295,6 @@
 
         </div>
 
-        <!-- Dashboard -->
         <div class="grid lg:grid-cols-3 gap-6">
 
             <!-- Aufnahmebereich -->
@@ -268,21 +341,29 @@
                     <div class="flex items-center gap-2">
 
                         <span class="w-2.5 h-2.5 rounded-full
-                            {recording
-                                ? 'bg-red-500 animate-pulse'
-                                : stream
-                                    ? 'bg-emerald-500'
-                                    : 'bg-zinc-500'}">
+                            {processing
+                                ? 'bg-blue-500'
+                                : paused
+                                    ? 'bg-amber-500'
+                                    : recording
+                                        ? 'bg-red-500 animate-pulse'
+                                        : stream
+                                            ? 'bg-emerald-500'
+                                            : 'bg-zinc-500'}">
                         </span>
 
                         <span class="text-zinc-400">
-                            {recording
-                                ? 'Recording'
-                                : starting
-                                    ? 'Connecting'
-                                    : stream
-                                        ? 'Ready'
-                                        : 'Standby'}
+                            {processing
+                                ? 'Processing'
+                                : paused
+                                    ? 'Paused'
+                                    : recording
+                                        ? 'Recording'
+                                        : starting
+                                            ? 'Connecting'
+                                            : stream
+                                                ? 'Ready'
+                                                : 'Standby'}
                         </span>
 
                     </div>
@@ -344,24 +425,53 @@
 
                     {/if}
 
-                    {#if recording}
+                    <!-- Aufnahmeindikator -->
+                    {#if recording && !processing}
 
-                        <div class="absolute top-4 left-4 bg-red-600 px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-2">
-                            <span class="w-2 h-2 rounded-full bg-white animate-pulse"></span>
-                            REC
+                        <div class="absolute top-4 left-4 px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-2
+                            {paused ? 'bg-amber-600' : 'bg-red-600'}">
+
+                            {#if paused}
+                                <Pause size={13} />
+                                PAUSED
+                            {:else}
+                                <span class="w-2 h-2 rounded-full bg-white animate-pulse"></span>
+                                REC
+                            {/if}
+
                         </div>
 
                     {/if}
 
                 </div>
 
-                <!-- Aufnahme-Steuerung -->
-                <div class="flex items-center justify-center gap-5 mt-8">
+                <!-- Aufnahmetimer -->
+                <div class="text-center mt-6">
 
-                    <!-- Kamera / Mikrofon -->
+                    <p class="text-xs uppercase tracking-widest text-zinc-500 mb-2">
+                        Recording duration
+                    </p>
+
+                    <p class="text-4xl sm:text-5xl font-mono tabular-nums tracking-wider
+                        {paused
+                            ? 'text-amber-400'
+                            : recording
+                                ? 'text-red-400'
+                                : 'text-white'}">
+
+                        {formatTime(seconds)}
+
+                    </p>
+
+                </div>
+
+                <!-- Aufnahme-Steuerung -->
+                <div class="flex items-center justify-center gap-3 sm:gap-5 mt-6">
+
+                    <!-- Gerät aktivieren -->
                     <button
                         onclick={() => stream ? stopMedia() : startMedia()}
-                        disabled={recording || starting}
+                        disabled={recording || starting || processing}
                         aria-label={stream ? 'Disable device' : 'Enable device'}
                         title={stream ? 'Disable device' : 'Enable device'}
                         class="w-12 h-12 rounded-full bg-zinc-800 hover:bg-zinc-700 flex items-center justify-center transition disabled:opacity-30"
@@ -390,7 +500,7 @@
                     <!-- Aufnahme starten -->
                     <button
                         onclick={startRecording}
-                        disabled={!stream || recording}
+                        disabled={!stream || recording || processing}
                         aria-label="Start recording"
                         title="Start recording"
                         class="w-16 h-16 border-2 border-zinc-600 rounded-full flex items-center justify-center hover:border-red-500 transition disabled:opacity-30"
@@ -402,10 +512,30 @@
                         />
                     </button>
 
+                    <!-- Pause und Resume -->
+                    <button
+                        onclick={togglePause}
+                        disabled={!recording || processing}
+                        aria-label={paused ? 'Resume recording' : 'Pause recording'}
+                        title={paused ? 'Resume recording' : 'Pause recording'}
+                        class="w-12 h-12 rounded-full flex items-center justify-center transition disabled:opacity-30
+                            {paused
+                                ? 'bg-amber-500 text-black'
+                                : 'bg-zinc-800 hover:bg-zinc-700'}"
+                    >
+
+                        {#if paused}
+                            <Play size={21} fill="currentColor" />
+                        {:else}
+                            <Pause size={21} fill="currentColor" />
+                        {/if}
+
+                    </button>
+
                     <!-- Aufnahme stoppen -->
                     <button
                         onclick={stopRecording}
-                        disabled={!recording}
+                        disabled={!recording || processing}
                         aria-label="Stop recording"
                         title="Stop recording"
                         class="w-12 h-12 rounded-full bg-zinc-800 hover:bg-zinc-700 flex items-center justify-center transition disabled:opacity-30"
@@ -416,7 +546,7 @@
                 </div>
 
                 <p class="text-center text-zinc-500 text-xs mt-4">
-                    Enable device · Record · Stop
+                    Enable device · Record · Pause · Stop
                 </p>
 
                 <!-- Fehlermeldung -->
@@ -434,7 +564,6 @@
             <!-- Seitenbereich -->
             <aside class="space-y-6">
 
-                <!-- Session Information -->
                 <section class="bg-zinc-900 border border-zinc-800 rounded-2xl p-6">
 
                     <h3 class="font-semibold mb-5">
@@ -450,27 +579,38 @@
 
                         <div class="flex justify-between">
                             <span class="text-zinc-500">Camera</span>
+
                             <span class={stream && mode === 'video'
                                 ? 'text-emerald-400'
                                 : 'text-zinc-500'}>
+
                                 {stream && mode === 'video'
                                     ? 'Active'
                                     : 'Inactive'}
+
                             </span>
                         </div>
 
                         <div class="flex justify-between">
                             <span class="text-zinc-500">Microphone</span>
+
                             <span class={stream
                                 ? 'text-emerald-400'
                                 : 'text-zinc-500'}>
+
                                 {stream ? 'Active' : 'Inactive'}
+
                             </span>
                         </div>
 
                         <div class="border-t border-zinc-800 pt-4 flex justify-between">
                             <span class="text-zinc-500">Recording format</span>
                             <span>Automatic</span>
+                        </div>
+
+                        <div class="flex justify-between">
+                            <span class="text-zinc-500">Duration</span>
+                            <span class="font-mono">{formatTime(seconds)}</span>
                         </div>
 
                     </div>
@@ -531,9 +671,18 @@
                         <div>
                             <p class="font-medium">{fileName}</p>
 
-                            <p class="text-zinc-500 text-xs mt-1">
-                                {fileFormat} · {fileSize}
-                            </p>
+                            <div class="flex flex-wrap items-center gap-2 text-zinc-500 text-xs mt-1">
+
+                                <span>{fileFormat}</span>
+                                <span>·</span>
+                                <span>{fileSize}</span>
+                                <span>·</span>
+
+                                <Clock size={13} />
+
+                                <span>{formatTime(recordedDuration)}</span>
+
+                            </div>
                         </div>
 
                     </div>
@@ -600,7 +749,6 @@
 
         </section>
 
-        <!-- Footer -->
         <footer class="border-t border-zinc-800 mt-12 py-6 flex flex-wrap justify-between gap-3 text-xs text-zinc-500">
 
             <span>© 2026 Media Studio</span>
