@@ -7,6 +7,7 @@
     let chunks = [];
     let recording = $state(false);
     let videoUrl = $state('');
+    let fileName = $state('');
 
     // Kamera und Mikrofon starten
     async function startCamera() {
@@ -36,20 +37,30 @@
         chunks = [];
         recorder = new MediaRecorder(stream);
 
+        // Aufgenommene Daten sammeln
         recorder.ondataavailable = (event) => {
             chunks.push(event.data);
         };
 
+        // Aufnahme verarbeiten
         recorder.onstop = () => {
             const blob = new Blob(chunks, {
                 type: recorder.mimeType
             });
 
+            // Alte URL freigeben
             if (videoUrl) {
                 URL.revokeObjectURL(videoUrl);
             }
 
+            // URL für Vorschau und Download erstellen
             videoUrl = URL.createObjectURL(blob);
+
+            // Dateiformat bestimmen
+            fileName = blob.type.includes('mp4')
+                ? 'recording.mp4'
+                : 'recording.webm';
+
             recording = false;
         };
 
@@ -59,7 +70,9 @@
 
     // Aufnahme stoppen
     function stopRecording() {
-        recorder.stop();
+        if (recorder.state === 'recording') {
+            recorder.stop();
+        }
     }
 </script>
 
@@ -77,6 +90,7 @@
 
         <h2 class="text-xl mb-3">Camera Preview</h2>
 
+        <!-- Live-Vorschau -->
         <video
             bind:this={video}
             autoplay
@@ -85,6 +99,7 @@
             class="w-full aspect-video bg-black rounded-xl"
         ></video>
 
+        <!-- Buttons -->
         <div class="flex flex-wrap justify-center gap-3 mt-6">
 
             <button
@@ -121,19 +136,23 @@
 
         </div>
 
+        <!-- Aufnahmestatus -->
         {#if recording}
             <p class="text-red-400 text-center mt-4">
                 ● Recording...
             </p>
         {/if}
 
+        <!-- Fehlermeldung -->
         {#if error}
             <p class="text-red-400 text-center mt-4">
                 {error}
             </p>
         {/if}
 
+        <!-- Aufgenommene Videos -->
         {#if videoUrl}
+
             <h2 class="text-xl mt-8 mb-3">
                 Recorded Video
             </h2>
@@ -143,6 +162,16 @@
                 controls
                 class="w-full rounded-xl"
             ></video>
+
+            <!-- Download -->
+            <a
+                href={videoUrl}
+                download={fileName}
+                class="block bg-green-600 text-center px-5 py-3 rounded-lg mt-4"
+            >
+                Download Video
+            </a>
+
         {/if}
 
     </div>
