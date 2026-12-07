@@ -1,20 +1,20 @@
-
 <script>
-    import { onMount, onDestroy } from 'svelte';
+    import { onMount, onDestroy, tick } from 'svelte';
     import AudioVisualizer from '#lib/AudioVisualizer.svelte';
 
     import {
         AudioLines, Video, VideoOff, Mic, MicOff,
         ShieldCheck, Circle, Square, Download,
         FolderOpen, AlertCircle, Trash2, Pause,
-        Play, Clock, Pencil, Check, X, HardDrive,
-        Settings, Monitor
+        Play, Pencil, Check, X, HardDrive,
+        Settings, Monitor, RefreshCw, Power,
+        FileAudio, FileVideo, Headphones
     } from 'lucide-svelte';
 
     // Kamera und Mikrofon
 
     /** @type {HTMLVideoElement | undefined} */
-    let video;
+    let video = $state();
 
     /** @type {MediaStream | null} */
     let stream = $state(null);
@@ -82,13 +82,22 @@
     let recordings = $state([]);
 
     /** @type {string | null} */
+    let selectedId = $state(null);
+
+    /** @type {string | null} */
     let editingId = $state(null);
 
     let newName = $state('');
 
+    let selectedRecording = $derived(
+        recordings.find(item => item.id === selectedId)
+    );
+
     let totalSize = $derived(
         recordings.reduce((sum, item) => sum + item.size, 0)
     );
+
+    let workspace = $state('live');
 
     // Timer
 
@@ -108,6 +117,10 @@
         recording ? 'Recording' :
         starting ? 'Connecting' :
         stream ? 'Ready' : 'Standby'
+    );
+
+    let settingsLocked = $derived(
+        !!stream || starting || recording || processing
     );
 
     // Zeit formatieren
@@ -216,6 +229,14 @@
         };
     });
 
+    // Live-Kamera mit dem Videoelement verbinden
+
+    $effect(() => {
+        if (video) {
+            video.srcObject = stream;
+        }
+    });
+
     // Verständliche Fehlermeldungen
 
     /** @param {unknown} cause */
@@ -253,6 +274,7 @@
         }
 
         starting = true;
+        workspace = 'live';
 
         try {
             const selected = qualities.find(
@@ -285,8 +307,11 @@
 
             stream = newStream;
 
-            if (mode === 'video') {
+            await tick();
 
+            if (destroyed) return;
+
+            if (mode === 'video') {
                 if (video) {
                     video.srcObject = stream;
                 }
@@ -329,6 +354,18 @@
         fps = 0;
     }
 
+    // Aufnahmemodus wechseln
+
+    /** @param {string} newMode */
+    function changeMode(newMode) {
+        if (settingsLocked) return;
+
+        mode = newMode;
+        workspace = 'live';
+        seconds = 0;
+        error = '';
+    }
+
     // Aufnahme starten
 
     function startRecording() {
@@ -340,6 +377,7 @@
             seconds = 0;
             elapsed = 0;
             paused = false;
+            workspace = 'live';
 
             if (typeof MediaRecorder === 'undefined') {
                 error = 'Recording is not supported by this browser.';
@@ -423,6 +461,12 @@
                 };
 
                 recordings = [item, ...recordings];
+
+                selectedId = item.id;
+                workspace = 'playback';
+
+                // Geräte nach der Aufnahme freigeben
+                stopMedia();
             };
 
             activeRecorder.start();
@@ -467,6 +511,24 @@
         }
     }
 
+    // Aufnahme zur Wiedergabe auswählen
+
+    /** @param {Recording} item */
+    function selectRecording(item) {
+        if (recording || processing || starting) return;
+
+        stopMedia();
+
+        selectedId = item.id;
+        workspace = 'playback';
+    }
+
+    // Zum Live-Arbeitsbereich wechseln
+
+    function openLiveWorkspace() {
+        workspace = 'live';
+    }
+
     // Aufnahme umbenennen
 
     /** @param {Recording} item */
@@ -497,6 +559,14 @@
         if (editingId === item.id) {
             editingId = null;
         }
+
+        if (selectedId === item.id) {
+            selectedId = recordings[0]?.id ?? null;
+
+            if (!selectedId) {
+                workspace = 'live';
+            }
+        }
     }
 
     // Alle Aufnahmen löschen
@@ -508,6 +578,8 @@
 
         recordings = [];
         editingId = null;
+        selectedId = null;
+        workspace = 'live';
     }
 
     function confirmClear() {
@@ -533,155 +605,437 @@
 
     <meta
         name="description"
-        content="Record, preview and download audio and video."
+        content="Professional audio and video recording workspace."
     />
+
+    <meta name="theme-color" content="#191b1c" />
 </svelte:head>
 
-<div class="min-h-screen bg-zinc-950 text-zinc-100">
+<div class="studio">
 
-    <!-- Navigation -->
+    <!-- Hauptnavigation -->
 
-    <header class="border-b border-zinc-800">
+    <header class="titlebar">
 
-        <div class="max-w-6xl mx-auto px-4 sm:px-6 py-5 flex items-center justify-between gap-4">
+        <div class="brand">
 
-            <div class="flex items-center gap-3">
-
-                <div class="bg-violet-600 p-3 rounded-xl">
-                    <AudioLines size={25} />
-                </div>
-
-                <div>
-                    <h1 class="text-xl font-bold">Media Studio</h1>
-
-                    <p class="text-xs text-zinc-500">
-                        Recording workspace
-                    </p>
-                </div>
-
+            <div class="brand-icon">
+                <AudioLines size={23} strokeWidth={1.8} />
             </div>
 
-            <div class="hidden sm:flex items-center gap-2 text-emerald-400 text-sm">
-                <ShieldCheck size={18} />
-                Local & Private
+            <div>
+                <h1>Media<span>Studio</span></h1>
+                <p>RECORDING WORKSPACE</p>
             </div>
 
+        </div>
+
+        <div class="titlebar-center">
+            <span class="project-dot"></span>
+            Untitled session
+        </div>
+
+        <div class="privacy">
+            <ShieldCheck size={15} />
+            <span>Local session</span>
         </div>
 
     </header>
 
-    <main class="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10">
+    <!-- Werkzeugleiste -->
 
-        <!-- Seitentitel -->
+    <nav class="toolbar" aria-label="Studio toolbar">
 
-        <div class="mb-8">
+        <div class="mode-switch">
 
-            <p class="text-violet-400 text-xs font-semibold tracking-widest uppercase mb-3">
-                Recording Studio
-            </p>
+            <button
+                class:active={mode === 'video'}
+                onclick={() => changeMode('video')}
+                disabled={settingsLocked}
+                aria-pressed={mode === 'video'}
+            >
+                <Video size={16} />
+                Video
+            </button>
 
-            <h2 class="text-3xl sm:text-4xl font-bold mb-2">
-                Create something great.
-            </h2>
-
-            <p class="text-zinc-500">
-                Capture your moments. Record, preview and download.
-            </p>
+            <button
+                class:active={mode === 'audio'}
+                onclick={() => changeMode('audio')}
+                disabled={settingsLocked}
+                aria-pressed={mode === 'audio'}
+            >
+                <AudioLines size={17} />
+                Audio
+            </button>
 
         </div>
 
-        <!-- Dashboard -->
+        <div class="toolbar-divider"></div>
 
-        <div class="grid lg:grid-cols-3 gap-6">
+        <button
+            class="device-button"
+            class:enabled={!!stream}
+            onclick={() => stream ? stopMedia() : startMedia()}
+            disabled={recording || starting || processing}
+        >
+            <Power size={15} />
 
-            <!-- Aufnahmebereich -->
+            {starting
+                ? 'Connecting...'
+                : stream
+                    ? 'Disable input'
+                    : 'Enable input'}
+        </button>
 
-            <section class="lg:col-span-2 bg-zinc-900 border border-zinc-800 rounded-2xl p-4 sm:p-6 min-w-0">
+        <div class="toolbar-spacer"></div>
 
-                <h3 class="text-lg font-semibold mb-5">
-                    New recording
-                </h3>
+        <div class="status" aria-live="polite">
 
-                <!-- Aufnahmemodus -->
+            <span
+                class="status-dot"
+                class:ready={!!stream && !recording}
+                class:rec={recording && !paused}
+                class:hold={paused}
+                class:busy={processing || starting}
+            ></span>
 
-                <div class="grid grid-cols-2 gap-2 bg-zinc-950 p-1.5 rounded-xl mb-6">
+            {status}
 
-                    <button
-                        onclick={() => mode = 'video'}
-                        disabled={!!stream || starting || recording || processing}
-                        aria-pressed={mode === 'video'}
-                        class="flex items-center justify-center gap-2 py-3 rounded-lg transition
-                        {mode === 'video'
-                            ? 'bg-violet-600 text-white'
-                            : 'text-zinc-400 hover:bg-zinc-800'}"
-                    >
-                        <Video size={19} />
-                        Video
-                    </button>
+        </div>
 
-                    <button
-                        onclick={() => mode = 'audio'}
-                        disabled={!!stream || starting || recording || processing}
-                        aria-pressed={mode === 'audio'}
-                        class="flex items-center justify-center gap-2 py-3 rounded-lg transition
-                        {mode === 'audio'
-                            ? 'bg-violet-600 text-white'
-                            : 'text-zinc-400 hover:bg-zinc-800'}"
-                    >
-                        <Mic size={19} />
-                        Audio
-                    </button>
+    </nav>
 
+    <!-- Hauptarbeitsbereich -->
+
+    <main class="workspace">
+
+        <!-- Linker Dateibrowser -->
+
+        <aside class="files-panel">
+
+            <div class="panel-heading">
+
+                <div>
+                    <FolderOpen size={15} />
+                    <h2>Files</h2>
                 </div>
 
-                <!-- Statusanzeige -->
+                <span class="file-count">
+                    {recordings.length}
+                </span>
 
-                <div class="flex items-center justify-between mb-3 text-sm">
+            </div>
 
-                    <div class="flex items-center gap-2">
+            <div class="file-table-heading">
+                <span>Name</span>
+                <span>Duration</span>
+            </div>
 
-                        <span class="w-2.5 h-2.5 rounded-full
-                            {processing ? 'bg-blue-500' :
-                            paused ? 'bg-amber-500' :
-                            recording ? 'bg-red-500 animate-pulse' :
-                            stream ? 'bg-emerald-500' : 'bg-zinc-500'}">
-                        </span>
+            <div class="file-list">
 
-                        <span class="text-zinc-400">
-                            {status}
+                {#each recordings as item (item.id)}
+
+                    <div
+                        class="file-entry"
+                        class:selected={selectedId === item.id && workspace === 'playback'}
+                    >
+
+                        <button
+                            class="file-main"
+                            onclick={() => selectRecording(item)}
+                            disabled={recording || processing || starting}
+                        >
+
+                            <div class="file-icon">
+
+                                {#if item.mode === 'video'}
+                                    <FileVideo size={19} />
+                                {:else}
+                                    <FileAudio size={19} />
+                                {/if}
+
+                            </div>
+
+                            <div class="file-text">
+
+                                <span class="file-name">
+                                    {item.name}
+                                </span>
+
+                                <span class="file-meta">
+                                    {item.format} · {formatSize(item.size)}
+                                </span>
+
+                            </div>
+
+                            <span class="file-duration">
+                                {formatTime(item.duration).slice(3)}
+                            </span>
+
+                        </button>
+
+                        {#if editingId === item.id}
+
+                            <div class="rename-row">
+
+                                <input
+                                    bind:value={newName}
+                                    aria-label="Recording name"
+                                    onkeydown={(event) => {
+                                        if (event.key === 'Enter') {
+                                            saveRename(item);
+                                        }
+
+                                        if (event.key === 'Escape') {
+                                            editingId = null;
+                                        }
+                                    }}
+                                />
+
+                                <button
+                                    onclick={() => saveRename(item)}
+                                    aria-label="Save name"
+                                    title="Save name"
+                                >
+                                    <Check size={15} />
+                                </button>
+
+                                <button
+                                    onclick={() => editingId = null}
+                                    aria-label="Cancel rename"
+                                    title="Cancel rename"
+                                >
+                                    <X size={15} />
+                                </button>
+
+                            </div>
+
+                        {:else}
+
+                            <div class="file-actions">
+
+                                <button
+                                    onclick={() => startRename(item)}
+                                    aria-label="Rename recording"
+                                    title="Rename"
+                                >
+                                    <Pencil size={13} />
+                                </button>
+
+                                <a
+                                    href={item.url}
+                                    download={`${item.name}.${item.format.toLowerCase()}`}
+                                    aria-label="Download recording"
+                                    title="Download"
+                                >
+                                    <Download size={14} />
+                                </a>
+
+                                <button
+                                    class="delete-button"
+                                    onclick={() => deleteRecording(item)}
+                                    aria-label="Delete recording"
+                                    title="Delete"
+                                >
+                                    <Trash2 size={14} />
+                                </button>
+
+                            </div>
+
+                        {/if}
+
+                    </div>
+
+                {:else}
+
+                    <div class="empty-files">
+
+                        <FolderOpen size={34} strokeWidth={1} />
+
+                        <p>No files in session</p>
+
+                        <span>
+                            Your recordings will appear here.
                         </span>
 
                     </div>
 
-                    <span class="text-zinc-500 text-xs">
-                        {mode === 'video'
-                            ? 'Camera + Microphone'
-                            : 'Microphone only'}
-                    </span>
+                {/each}
+
+            </div>
+
+            <div class="files-bottom">
+
+                <div class="storage-info">
+
+                    <HardDrive size={14} />
+
+                    <span>Session storage</span>
+
+                    <strong>{formatSize(totalSize)}</strong>
 
                 </div>
 
-                <!-- Live-Vorschau -->
+                <button
+                    class="clear-button"
+                    onclick={confirmClear}
+                    disabled={recordings.length === 0}
+                >
+                    <Trash2 size={14} />
+                    Clear session
+                </button>
 
-                <div class="relative aspect-video min-h-60 bg-zinc-950 rounded-xl overflow-hidden">
+            </div>
+
+        </aside>
+
+        <!-- Zentraler Aufnahmebereich -->
+
+        <section class="editor">
+
+            <!-- Editor-Tabs -->
+
+            <div class="editor-tabs">
+
+                <button
+                    class:current={workspace === 'live'}
+                    onclick={openLiveWorkspace}
+                >
+                    <Circle size={12} />
+                    Live input
+                </button>
+
+                {#if selectedRecording}
+
+                    <button
+                        class:current={workspace === 'playback'}
+                        onclick={() => {
+                            if (selectedRecording) {
+                                selectRecording(selectedRecording);
+                            }
+                        }}
+                        disabled={recording || processing || starting}
+                    >
+                        <Play size={13} />
+
+                        <span class="tab-name">
+                            {selectedRecording.name}
+                        </span>
+                    </button>
+
+                {/if}
+
+            </div>
+
+            <!-- Editor-Information -->
+
+            <div class="editor-heading">
+
+                <div class="editor-label">
+
+                    {#if workspace === 'playback' && selectedRecording}
+
+                        <Headphones size={15} />
+
+                        <span>Recording playback</span>
+
+                    {:else if mode === 'video'}
+
+                        <Video size={15} />
+
+                        <span>Camera monitor</span>
+
+                    {:else}
+
+                        <AudioLines size={16} />
+
+                        <span>Waveform monitor</span>
+
+                    {/if}
+
+                </div>
+
+                <span class="editor-format">
+
+                    {#if workspace === 'playback' && selectedRecording}
+                        {selectedRecording.format}
+                    {:else if mode === 'video'}
+                        {resolution || `${quality}p`}
+                    {:else}
+                        LIVE AUDIO
+                    {/if}
+
+                </span>
+
+            </div>
+
+            <!-- Vorschau und Wellenform -->
+
+            <div class="monitor">
+
+                {#if workspace === 'playback' && selectedRecording}
+
+                    {#key selectedRecording.id}
+
+                        {#if selectedRecording.mode === 'video'}
+
+                            <!-- svelte-ignore a11y_media_has_caption -->
+                            <video
+                                class="playback-video"
+                                src={selectedRecording.url}
+                                controls
+                                preload="metadata"
+                            ></video>
+
+                        {:else}
+
+                            <div class="audio-playback">
+
+                                <div class="audio-file-symbol">
+                                    <AudioLines
+                                        size={76}
+                                        strokeWidth={1}
+                                    />
+                                </div>
+
+                                <h2>{selectedRecording.name}</h2>
+
+                                <p>
+                                    {selectedRecording.format}
+                                    ·
+                                    {formatSize(selectedRecording.size)}
+                                </p>
+
+                                <audio
+                                    src={selectedRecording.url}
+                                    controls
+                                    preload="metadata"
+                                ></audio>
+
+                            </div>
+
+                        {/if}
+
+                    {/key}
+
+                {:else}
 
                     {#if mode === 'video'}
 
+                        <!-- svelte-ignore a11y_media_has_caption -->
                         <video
                             bind:this={video}
+                            class="live-video"
                             autoplay
                             muted
                             playsinline
-                            class="w-full h-full object-contain"
                         ></video>
 
                     {/if}
 
-                    <!-- Audio Visualizer -->
+                    {#if stream && mode === 'audio'}
 
-                    {#if mode === 'audio' && stream}
-
-                        <div class="absolute inset-0 flex items-center justify-center">
+                        <div class="live-audio">
 
                             <AudioVisualizer {stream} />
 
@@ -689,51 +1043,62 @@
 
                     {:else if !stream}
 
-                        <div class="absolute inset-0 flex flex-col items-center justify-center gap-4">
+                        <div class="monitor-grid"></div>
 
-                            <div class="bg-zinc-800 rounded-full p-5 text-zinc-400">
+                        <div class="monitor-crosshair"></div>
+
+                        <div class="standby-content">
+
+                            <div class="standby-icon">
 
                                 {#if mode === 'video'}
-                                    <VideoOff size={32} />
+                                    <VideoOff size={37} strokeWidth={1.2} />
                                 {:else}
-                                    <MicOff size={32} />
+                                    <MicOff size={37} strokeWidth={1.2} />
                                 {/if}
 
                             </div>
 
-                            <p class="font-medium">
+                            <h2>
+                                {starting
+                                    ? 'Connecting to input'
+                                    : 'No input signal'}
+                            </h2>
+
+                            <p>
+                                {mode === 'video'
+                                    ? 'Enable your camera and microphone.'
+                                    : 'Enable your microphone to monitor audio.'}
+                            </p>
+
+                            <button
+                                class="enable-button"
+                                onclick={startMedia}
+                                disabled={starting || processing}
+                            >
+                                <Power size={15} />
 
                                 {starting
-                                    ? 'Connecting to device...'
-                                    : mode === 'video'
-                                        ? 'Your camera is off'
-                                        : 'Your microphone is off'}
-
-                            </p>
-
-                            <p class="text-zinc-500 text-xs text-center px-4">
-                                Enable your device to start recording
-                            </p>
+                                    ? 'Connecting...'
+                                    : 'Enable input'}
+                            </button>
 
                         </div>
 
                     {/if}
 
-                    <!-- Aufnahmeindikator -->
-
                     {#if recording && !processing}
 
-                        <div class="absolute top-4 left-4 px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-2
-                            {paused ? 'bg-amber-600' : 'bg-red-600'}">
+                        <div class="recording-indicator" class:paused>
 
                             {#if paused}
 
-                                <Pause size={13} />
+                                <Pause size={12} fill="currentColor" />
                                 PAUSED
 
                             {:else}
 
-                                <span class="w-2 h-2 rounded-full bg-white animate-pulse"></span>
+                                <span></span>
                                 REC
 
                             {/if}
@@ -742,115 +1107,91 @@
 
                     {/if}
 
-                    <!-- Live-Audio-Anzeige -->
-
-                    {#if stream && mode === 'audio'}
-
-                        <div class="absolute top-4 right-4 bg-violet-500/10 text-violet-400 px-3 py-1.5 rounded-lg text-xs font-medium">
-                            LIVE AUDIO
-                        </div>
-
-                    {/if}
-
-                    <!-- Videoauflösung -->
-
                     {#if stream && mode === 'video'}
 
-                        <div class="absolute bottom-4 right-4 bg-black/70 px-3 py-1.5 rounded-lg text-xs">
-
+                        <div class="resolution-indicator">
                             {resolution}
 
                             {#if fps}
                                 · {fps} FPS
                             {/if}
-
                         </div>
 
                     {/if}
 
-                </div>
+                {/if}
 
-                <!-- Aufnahmetimer -->
+            </div>
 
-                <div class="text-center mt-6">
+            <!-- Monitor-Status -->
 
-                    <p class="text-xs uppercase tracking-widest text-zinc-500 mb-2">
-                        Recording duration
-                    </p>
+            <div class="monitor-footer">
 
-                    <p class="text-4xl sm:text-5xl font-mono tabular-nums tracking-wider
-                        {paused ? 'text-amber-400' :
-                        recording ? 'text-red-400' : 'text-white'}">
+                <span>
+                    {workspace === 'playback'
+                        ? 'PLAYBACK'
+                        : stream
+                            ? 'LIVE INPUT'
+                            : 'INPUT OFFLINE'}
+                </span>
 
+                <span>
+                    {workspace === 'playback' && selectedRecording
+                        ? formatTime(selectedRecording.duration)
+                        : mode === 'video'
+                            ? `${fps || 0} FPS`
+                            : 'REAL-TIME SIGNAL'}
+                </span>
+
+            </div>
+
+            <!-- Aufnahmesteuerung -->
+
+            <div class="transport">
+
+                <div class="time-display">
+
+                    <span>RECORDING TIME</span>
+
+                    <div
+                        class="timecode"
+                        class:recording-time={recording && !paused}
+                        class:paused-time={paused}
+                    >
                         {formatTime(seconds)}
-
-                    </p>
+                    </div>
 
                 </div>
 
-                <!-- Aufnahme-Steuerung -->
+                <div class="transport-controls">
 
-                <div class="flex items-center justify-center gap-3 sm:gap-5 mt-6">
-
-                    <!-- Gerät aktivieren -->
+                    <!-- Gerät ein- und ausschalten -->
 
                     <button
+                        class="transport-button"
+                        class:input-active={!!stream}
                         onclick={() => stream ? stopMedia() : startMedia()}
                         disabled={recording || starting || processing}
-                        aria-label={stream ? 'Disable device' : 'Enable device'}
-                        title={stream ? 'Disable device' : 'Enable device'}
-                        class="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-zinc-800 hover:bg-zinc-700 flex items-center justify-center transition disabled:opacity-30"
+                        aria-label={stream ? 'Disable input' : 'Enable input'}
+                        title={stream ? 'Disable input' : 'Enable input'}
                     >
 
                         {#if mode === 'video'}
 
                             {#if stream}
-                                <Video size={21} />
+                                <Video size={20} />
                             {:else}
-                                <VideoOff size={21} />
+                                <VideoOff size={20} />
                             {/if}
 
                         {:else}
 
                             {#if stream}
-                                <Mic size={21} />
+                                <Mic size={20} />
                             {:else}
-                                <MicOff size={21} />
+                                <MicOff size={20} />
                             {/if}
 
-                        {/if}
-
-                    </button>
-
-                    <!-- Aufnahme starten -->
-
-                    <button
-                        onclick={startRecording}
-                        disabled={!stream || recording || processing}
-                        aria-label="Start recording"
-                        title="Start recording"
-                        class="w-16 h-16 border-2 border-zinc-600 rounded-full flex items-center justify-center hover:border-red-500 transition disabled:opacity-30"
-                    >
-                        <Circle size={44} fill="#ef4444" stroke="#ef4444" />
-                    </button>
-
-                    <!-- Pause und Resume -->
-
-                    <button
-                        onclick={togglePause}
-                        disabled={!recording || processing}
-                        aria-label={paused ? 'Resume recording' : 'Pause recording'}
-                        title={paused ? 'Resume recording' : 'Pause recording'}
-                        class="w-11 h-11 sm:w-12 sm:h-12 rounded-full flex items-center justify-center transition disabled:opacity-30
-                        {paused
-                            ? 'bg-amber-500 text-black'
-                            : 'bg-zinc-800 hover:bg-zinc-700'}"
-                    >
-
-                        {#if paused}
-                            <Play size={21} fill="currentColor" />
-                        {:else}
-                            <Pause size={21} fill="currentColor" />
                         {/if}
 
                     </button>
@@ -858,123 +1199,170 @@
                     <!-- Aufnahme stoppen -->
 
                     <button
+                        class="transport-button"
                         onclick={stopRecording}
                         disabled={!recording || processing}
                         aria-label="Stop recording"
                         title="Stop recording"
-                        class="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-zinc-800 hover:bg-zinc-700 flex items-center justify-center transition disabled:opacity-30"
                     >
-                        <Square size={19} fill="currentColor" />
+                        <Square size={17} fill="currentColor" />
+                    </button>
+
+                    <!-- Aufnahme pausieren -->
+
+                    <button
+                        class="transport-button"
+                        class:pause-active={paused}
+                        onclick={togglePause}
+                        disabled={!recording || processing}
+                        aria-label={paused ? 'Resume recording' : 'Pause recording'}
+                        title={paused ? 'Resume recording' : 'Pause recording'}
+                    >
+
+                        {#if paused}
+                            <Play size={19} fill="currentColor" />
+                        {:else}
+                            <Pause size={19} fill="currentColor" />
+                        {/if}
+
+                    </button>
+
+                    <!-- Aufnahme starten -->
+
+                    <button
+                        class="record-button"
+                        onclick={startRecording}
+                        disabled={!stream || recording || processing}
+                        aria-label="Start recording"
+                        title="Start recording"
+                    >
+                        <span></span>
                     </button>
 
                 </div>
 
-                <p class="text-center text-zinc-500 text-xs mt-4">
-                    Enable device · Record · Pause · Stop
-                </p>
+                <div class="transport-description">
 
-                <!-- Fehlermeldung -->
+                    <span>TRANSPORT</span>
 
-                {#if error}
+                    <p>
+                        {processing
+                            ? 'Saving recording...'
+                            : paused
+                                ? 'Recording paused'
+                                : recording
+                                    ? 'Recording in progress'
+                                    : 'Ready for capture'}
+                    </p>
 
-                    <div
-                        role="alert"
-                        class="mt-5 bg-red-500/10 border border-red-500/20 text-red-400 p-4 rounded-xl flex items-center gap-3 text-sm"
+                </div>
+
+            </div>
+
+            {#if error}
+
+                <div class="error-message" role="alert">
+
+                    <AlertCircle size={18} />
+
+                    <span>{error}</span>
+
+                    <button
+                        onclick={() => error = ''}
+                        aria-label="Dismiss error"
                     >
-                        <AlertCircle size={20} />
-                        {error}
-                    </div>
+                        <X size={16} />
+                    </button>
 
-                {/if}
+                </div>
 
-            </section>
+            {/if}
 
-            <!-- Seitenbereich -->
+            <!-- Unterer Editorbereich -->
 
-            <aside class="space-y-6 min-w-0">
+            <div class="session-strip">
 
-                <!-- NEU: Geräteauswahl -->
+                <div>
+                    <span>SESSION</span>
+                    <strong>Untitled session</strong>
+                </div>
 
-                <section class="bg-zinc-900 border border-zinc-800 rounded-2xl p-6">
+                <div>
+                    <span>MODE</span>
+                    <strong>{mode === 'video' ? 'Video' : 'Audio'}</strong>
+                </div>
 
-                    <div class="flex items-center justify-between gap-3 mb-5">
+                <div>
+                    <span>FORMAT</span>
+                    <strong>Automatic</strong>
+                </div>
 
-                        <div class="flex items-center gap-3">
-                            <Settings size={21} class="text-violet-400" />
+                <div>
+                    <span>FILES</span>
+                    <strong>{recordings.length}</strong>
+                </div>
 
-                            <h3 class="font-semibold">
-                                Input devices
-                            </h3>
-                        </div>
+            </div>
 
-                        <button
-                            onclick={refreshDevices}
-                            disabled={refreshing || starting}
-                            class="text-xs text-violet-400 hover:text-violet-300 disabled:opacity-50"
-                        >
-                            {refreshing ? 'Loading...' : 'Refresh'}
-                        </button>
+        </section>
 
-                    </div>
+        <!-- Rechtes Properties-Panel -->
 
-                    <!-- Kamera auswählen -->
+        <aside class="properties-panel">
 
-                    {#if mode === 'video'}
+            <div class="panel-heading">
 
-                        <label class="block text-sm text-zinc-400 mb-4">
+                <div>
+                    <Settings size={15} />
+                    <h2>Properties</h2>
+                </div>
 
-                            <span class="flex items-center gap-2">
-                                <Video size={16} />
-                                Camera
-                            </span>
+            </div>
 
-                            <select
-                                bind:value={cameraId}
-                                disabled={!!stream || starting || processing}
-                                class="block w-full mt-2 bg-zinc-950 border border-zinc-700 rounded-lg p-2.5 text-zinc-100 disabled:opacity-50"
-                            >
+            <!-- Eingabegeräte -->
 
-                                <option value="">
-                                    Default camera
-                                </option>
+            <section class="property-section">
 
-                                {#each cameras as device, i}
+                <div class="property-heading">
 
-                                    <option value={device.deviceId}>
-                                        {device.label || `Camera ${i + 1}`}
-                                    </option>
+                    <h3>Input devices</h3>
 
-                                {/each}
+                    <button
+                        class="icon-button"
+                        onclick={refreshDevices}
+                        disabled={refreshing || starting}
+                        aria-label="Refresh devices"
+                        title="Refresh devices"
+                    >
+                        <RefreshCw
+                            size={14}
+                            class={refreshing ? 'spinning' : ''}
+                        />
+                    </button>
 
-                            </select>
+                </div>
 
-                        </label>
+                {#if mode === 'video'}
 
-                    {/if}
+                    <label class="field">
 
-                    <!-- Mikrofon auswählen -->
-
-                    <label class="block text-sm text-zinc-400">
-
-                        <span class="flex items-center gap-2">
-                            <Mic size={16} />
-                            Microphone
+                        <span>
+                            <Video size={13} />
+                            Camera
                         </span>
 
                         <select
-                            bind:value={microphoneId}
-                            disabled={!!stream || starting || processing}
-                            class="block w-full mt-2 bg-zinc-950 border border-zinc-700 rounded-lg p-2.5 text-zinc-100 disabled:opacity-50"
+                            bind:value={cameraId}
+                            disabled={settingsLocked}
                         >
-
                             <option value="">
-                                Default microphone
+                                Default camera
                             </option>
 
-                            {#each microphones as device, i}
+                            {#each cameras as device, i}
 
                                 <option value={device.deviceId}>
-                                    {device.label || `Microphone ${i + 1}`}
+                                    {device.label || `Camera ${i + 1}`}
                                 </option>
 
                             {/each}
@@ -983,557 +1371,1677 @@
 
                     </label>
 
-                    <p class="text-xs text-zinc-500 mt-4">
-
-                        {stream
-                            ? 'Disable your device before changing inputs.'
-                            : 'Device names may appear after granting access.'}
-
-                    </p>
-
-                    {#if deviceError}
-
-                        <p role="alert" class="text-xs text-red-400 mt-2">
-                            {deviceError}
-                        </p>
-
-                    {/if}
-
-                </section>
-
-                <!-- Videoeinstellungen -->
-
-                {#if mode === 'video'}
-
-                    <section class="bg-zinc-900 border border-zinc-800 rounded-2xl p-6">
-
-                        <div class="flex items-center gap-3 mb-5">
-
-                            <Settings size={21} class="text-violet-400" />
-
-                            <h3 class="font-semibold">
-                                Recording settings
-                            </h3>
-
-                        </div>
-
-                        <p class="text-xs uppercase tracking-wider text-zinc-500 mb-3">
-                            Video quality
-                        </p>
-
-                        <div class="space-y-2">
-
-                            {#each qualities as item}
-
-                                <button
-                                    onclick={() => quality = item.height}
-                                    disabled={!!stream || starting}
-                                    aria-pressed={quality === item.height}
-                                    class="w-full flex items-center gap-3 text-left p-3 rounded-xl border transition disabled:opacity-60
-                                    {quality === item.height
-                                        ? 'border-violet-500 bg-violet-500/10'
-                                        : 'border-zinc-800 bg-zinc-950 hover:border-zinc-600'}"
-                                >
-
-                                    <Monitor size={21} class="text-violet-400" />
-
-                                    <div class="flex-1">
-
-                                        <p class="text-sm font-medium">
-                                            {item.height}p — {item.name}
-                                        </p>
-
-                                        <p class="text-xs text-zinc-500 mt-1">
-                                            {item.width} × {item.height}
-                                        </p>
-
-                                    </div>
-
-                                    {#if quality === item.height}
-                                        <Check size={17} class="text-violet-400" />
-                                    {/if}
-
-                                </button>
-
-                            {/each}
-
-                        </div>
-
-                        {#if stream}
-
-                            <p class="text-xs text-zinc-500 mt-4">
-                                Disable your camera to change quality.
-                            </p>
-
-                        {/if}
-
-                    </section>
-
-                {:else}
-
-                    <!-- Audioeinstellungen -->
-
-                    <section class="bg-zinc-900 border border-zinc-800 rounded-2xl p-6">
-
-                        <div class="flex items-center gap-3 mb-5">
-
-                            <AudioLines size={21} class="text-violet-400" />
-
-                            <h3 class="font-semibold">
-                                Audio visualization
-                            </h3>
-
-                        </div>
-
-                        <p class="text-zinc-500 text-sm leading-relaxed">
-                            Monitor your microphone signal in real time
-                            using the Web Audio API.
-                        </p>
-
-                        <div class="flex items-center justify-between mt-5 text-sm">
-
-                            <span class="text-zinc-500">
-                                Visualizer
-                            </span>
-
-                            <span class={stream ? 'text-emerald-400' : 'text-zinc-500'}>
-                                {stream ? 'Enabled' : 'Inactive'}
-                            </span>
-
-                        </div>
-
-                        <div class="flex items-center justify-between mt-4 text-sm">
-
-                            <span class="text-zinc-500">
-                                Frequency bars
-                            </span>
-
-                            <span>40</span>
-
-                        </div>
-
-                    </section>
-
                 {/if}
 
-                <!-- Session Information -->
+                <label class="field">
 
-                <section class="bg-zinc-900 border border-zinc-800 rounded-2xl p-6">
+                    <span>
+                        <Mic size={13} />
+                        Microphone
+                    </span>
 
-                    <h3 class="font-semibold mb-5">
-                        Session information
-                    </h3>
-
-                    <div class="space-y-4 text-sm">
-
-                        <div class="flex justify-between gap-2">
-
-                            <span class="text-zinc-500">Mode</span>
-
-                            <span>
-                                {mode === 'video' ? 'Video' : 'Audio'}
-                            </span>
-
-                        </div>
-
-                        <div class="flex justify-between gap-2">
-
-                            <span class="text-zinc-500">Camera</span>
-
-                            <span class={stream && mode === 'video'
-                                ? 'text-emerald-400'
-                                : 'text-zinc-500'}>
-
-                                {stream && mode === 'video'
-                                    ? 'Active'
-                                    : 'Inactive'}
-
-                            </span>
-
-                        </div>
-
-                        <div class="flex justify-between gap-2">
-
-                            <span class="text-zinc-500">Microphone</span>
-
-                            <span class={stream
-                                ? 'text-emerald-400'
-                                : 'text-zinc-500'}>
-
-                                {stream ? 'Active' : 'Inactive'}
-
-                            </span>
-
-                        </div>
-
-                        {#if mode === 'video'}
-
-                            <div class="border-t border-zinc-800 pt-4 flex justify-between gap-2">
-
-                                <span class="text-zinc-500">
-                                    Selected quality
-                                </span>
-
-                                <span>{quality}p</span>
-
-                            </div>
-
-                            <div class="flex justify-between gap-2">
-
-                                <span class="text-zinc-500">
-                                    Actual resolution
-                                </span>
-
-                                <span>{resolution || '—'}</span>
-
-                            </div>
-
-                            <div class="flex justify-between gap-2">
-
-                                <span class="text-zinc-500">
-                                    Frame rate
-                                </span>
-
-                                <span>
-                                    {fps ? `${fps} FPS` : '—'}
-                                </span>
-
-                            </div>
-
-                        {/if}
-
-                        <div class="flex justify-between gap-2">
-
-                            <span class="text-zinc-500">Format</span>
-
-                            <span>Automatic</span>
-
-                        </div>
-
-                        <div class="flex justify-between gap-2">
-
-                            <span class="text-zinc-500">Duration</span>
-
-                            <span class="font-mono">
-                                {formatTime(seconds)}
-                            </span>
-
-                        </div>
-
-                    </div>
-
-                </section>
-
-                <!-- Datenschutz -->
-
-                <section class="bg-zinc-900 border border-zinc-800 rounded-2xl p-6">
-
-                    <div class="flex items-center gap-3 mb-3">
-
-                        <ShieldCheck size={22} class="text-emerald-400" />
-
-                        <h3 class="font-semibold">
-                            Privacy first
-                        </h3>
-
-                    </div>
-
-                    <p class="text-zinc-500 text-sm leading-relaxed">
-                        Your recordings stay in your browser.
-                        Nothing is uploaded to a server.
-                        Download your recordings before closing this page.
-                    </p>
-
-                </section>
-
-            </aside>
-
-        </div>
-
-        <!-- Aufnahmebibliothek -->
-
-        <section class="mt-10">
-
-            <div class="flex flex-wrap items-center justify-between gap-4 mb-6">
-
-                <div>
-
-                    <h2 class="text-2xl font-semibold">
-                        Your recordings
-                    </h2>
-
-                    <p class="text-zinc-500 text-sm mt-1">
-                        Manage your captured moments.
-                    </p>
-
-                </div>
-
-                {#if recordings.length > 0}
-
-                    <button
-                        onclick={confirmClear}
-                        class="flex items-center gap-2 bg-zinc-800 hover:bg-red-500/20 hover:text-red-400 px-4 py-2.5 rounded-xl text-sm transition"
+                    <select
+                        bind:value={microphoneId}
+                        disabled={settingsLocked}
                     >
-                        <Trash2 size={17} />
-                        Clear all
-                    </button>
+                        <option value="">
+                            Default microphone
+                        </option>
+
+                        {#each microphones as device, i}
+
+                            <option value={device.deviceId}>
+                                {device.label || `Microphone ${i + 1}`}
+                            </option>
+
+                        {/each}
+
+                    </select>
+
+                </label>
+
+                <p class="property-note">
+                    {stream
+                        ? 'Disable input to change devices.'
+                        : 'Device names appear after granting permission.'}
+                </p>
+
+                {#if deviceError}
+
+                    <p class="device-error" role="alert">
+                        {deviceError}
+                    </p>
 
                 {/if}
 
-            </div>
+            </section>
 
-            <!-- Bibliotheksstatistiken -->
+            <!-- Videoqualität -->
 
-            <div class="grid grid-cols-2 gap-4 mb-6">
+            {#if mode === 'video'}
 
-                <div class="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 sm:p-5">
+                <section class="property-section">
 
-                    <FolderOpen size={22} class="text-violet-400 mb-3" />
+                    <div class="property-heading">
+                        <h3>Video settings</h3>
+                        <Monitor size={14} />
+                    </div>
 
-                    <p class="text-zinc-500 text-sm">
-                        Total recordings
-                    </p>
+                    <span class="field-caption">
+                        Capture resolution
+                    </span>
 
-                    <p class="text-2xl sm:text-3xl font-semibold mt-1">
-                        {recordings.length}
-                    </p>
+                    <div class="quality-options">
 
-                </div>
+                        {#each qualities as item}
 
-                <div class="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 sm:p-5">
+                            <button
+                                class="quality-option"
+                                class:chosen={quality === item.height}
+                                onclick={() => quality = item.height}
+                                disabled={settingsLocked}
+                                aria-pressed={quality === item.height}
+                            >
 
-                    <HardDrive size={22} class="text-violet-400 mb-3" />
+                                <span class="radio-indicator"></span>
 
-                    <p class="text-zinc-500 text-sm">
-                        Total storage
-                    </p>
+                                <div>
 
-                    <p class="text-2xl sm:text-3xl font-semibold mt-1">
-                        {formatSize(totalSize)}
-                    </p>
+                                    <strong>
+                                        {item.height}p
+                                        <span>{item.name}</span>
+                                    </strong>
 
-                </div>
-
-            </div>
-
-            <!-- Gespeicherte Aufnahmen -->
-
-            {#if recordings.length > 0}
-
-                <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-5">
-
-                    {#each recordings as item (item.id)}
-
-                        <article class="bg-zinc-900 border border-zinc-800 rounded-2xl p-5 min-w-0">
-
-                            <!-- Aufnahmeinformationen -->
-
-                            <div class="flex items-start gap-3 mb-5">
-
-                                <div class="bg-violet-500/10 text-violet-400 p-3 rounded-xl">
-
-                                    {#if item.mode === 'video'}
-                                        <Video size={22} />
-                                    {:else}
-                                        <Mic size={22} />
-                                    {/if}
+                                    <small>
+                                        {item.width} × {item.height}
+                                    </small>
 
                                 </div>
 
-                                <div class="flex-1 min-w-0">
+                                {#if quality === item.height}
+                                    <Check size={14} />
+                                {/if}
 
-                                    <!-- Aufnahme umbenennen -->
+                            </button>
 
-                                    {#if editingId === item.id}
+                        {/each}
 
-                                        <div class="flex items-center gap-2">
+                    </div>
 
-                                            <input
-                                                bind:value={newName}
-                                                aria-label="Recording name"
-                                                class="w-full min-w-0 bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-sm"
-                                            />
+                    <p class="property-note">
+                        Actual resolution depends on your camera.
+                    </p>
 
-                                            <button
-                                                onclick={() => saveRename(item)}
-                                                aria-label="Save name"
-                                                class="text-emerald-400"
-                                            >
-                                                <Check size={18} />
-                                            </button>
-
-                                            <button
-                                                onclick={() => editingId = null}
-                                                aria-label="Cancel rename"
-                                                class="text-zinc-500"
-                                            >
-                                                <X size={18} />
-                                            </button>
-
-                                        </div>
-
-                                    {:else}
-
-                                        <div class="flex items-center gap-2">
-
-                                            <p class="font-medium truncate">
-                                                {item.name}
-                                            </p>
-
-                                            <button
-                                                onclick={() => startRename(item)}
-                                                aria-label="Rename recording"
-                                                title="Rename recording"
-                                                class="text-zinc-500 hover:text-violet-400"
-                                            >
-                                                <Pencil size={15} />
-                                            </button>
-
-                                        </div>
-
-                                    {/if}
-
-                                    <!-- Dateiformat und Größe -->
-
-                                    <p class="text-zinc-500 text-xs mt-2">
-                                        {item.format} · {formatSize(item.size)}
-                                    </p>
-
-                                    <!-- Aufnahmedauer -->
-
-                                    <div class="flex items-center gap-1.5 text-zinc-500 text-xs mt-1">
-
-                                        <Clock size={12} />
-
-                                        {formatTime(item.duration)}
-
-                                    </div>
-
-                                    <!-- Videoauflösung -->
-
-                                    {#if item.mode === 'video'}
-
-                                        <div class="flex items-center gap-1.5 text-zinc-500 text-xs mt-1">
-
-                                            <Monitor size={12} />
-
-                                            {item.resolution}
-
-                                            {#if item.fps}
-                                                · {item.fps} FPS
-                                            {/if}
-
-                                        </div>
-
-                                    {/if}
-
-                                    <!-- Erstellungsdatum -->
-
-                                    <p class="text-zinc-500 text-xs mt-1">
-                                        {item.date.toLocaleString()}
-                                    </p>
-
-                                </div>
-
-                            </div>
-
-                            <!-- Aufnahme abspielen -->
-
-                            {#if item.mode === 'video'}
-
-                                <video
-                                    src={item.url}
-                                    controls
-                                    preload="metadata"
-                                    class="w-full aspect-video bg-black rounded-xl"
-                                ></video>
-
-                            {:else}
-
-                                <div class="aspect-video bg-zinc-950 rounded-xl flex flex-col items-center justify-center gap-4 p-3">
-
-                                    <AudioLines
-                                        size={38}
-                                        class="text-violet-400"
-                                    />
-
-                                    <audio
-                                        src={item.url}
-                                        controls
-                                        preload="metadata"
-                                        class="w-full"
-                                    ></audio>
-
-                                </div>
-
-                            {/if}
-
-                            <!-- Download und Löschen -->
-
-                            <div class="flex gap-3 mt-5">
-
-                                <a
-                                    href={item.url}
-                                    download={`${item.name}.${item.format.toLowerCase()}`}
-                                    class="flex-1 bg-violet-600 hover:bg-violet-500 rounded-xl py-3 flex items-center justify-center gap-2 transition text-sm"
-                                >
-                                    <Download size={17} />
-                                    Download
-                                </a>
-
-                                <button
-                                    onclick={() => deleteRecording(item)}
-                                    aria-label="Delete recording"
-                                    title="Delete recording"
-                                    class="bg-zinc-800 hover:bg-red-500/20 hover:text-red-400 rounded-xl px-4 transition"
-                                >
-                                    <Trash2 size={18} />
-                                </button>
-
-                            </div>
-
-                        </article>
-
-                    {/each}
-
-                </div>
+                </section>
 
             {:else}
 
-                <!-- Leere Aufnahmebibliothek -->
+                <!-- Audioeinstellungen -->
 
-                <div class="border border-dashed border-zinc-800 rounded-2xl py-14 flex flex-col items-center gap-3">
+                <section class="property-section">
 
-                    <div class="bg-zinc-900 p-4 rounded-full text-zinc-500">
-                        <FolderOpen size={30} />
+                    <div class="property-heading">
+                        <h3>Audio settings</h3>
+                        <AudioLines size={15} />
                     </div>
 
-                    <p class="font-medium">
-                        No recordings yet
+                    <div class="info-row">
+                        <span>Visualization</span>
+                        <strong>Waveform</strong>
+                    </div>
+
+                    <div class="info-row">
+                        <span>Input meter</span>
+                        <strong>40 segments</strong>
+                    </div>
+
+                    <div class="info-row">
+                        <span>Monitoring</span>
+                        <strong class:green={!!stream}>
+                            {stream ? 'Active' : 'Inactive'}
+                        </strong>
+                    </div>
+
+                    <p class="property-note">
+                        Real-time microphone analysis using the Web Audio API.
                     </p>
 
-                    <p class="text-zinc-500 text-sm text-center px-4">
-                        Your recordings will appear here.
-                    </p>
-
-                </div>
+                </section>
 
             {/if}
 
-        </section>
+            <!-- Aktueller Gerätestatus -->
 
-        <!-- Footer -->
+            <section class="property-section">
 
-        <footer class="border-t border-zinc-800 mt-12 py-6 flex flex-wrap justify-between gap-3 text-xs text-zinc-500">
+                <div class="property-heading">
+                    <h3>Signal information</h3>
+                    <AudioLines size={14} />
+                </div>
 
-            <span>© 2026 Media Studio</span>
+                <div class="info-row">
+                    <span>Camera</span>
 
-            <span>
-                Built with SvelteKit, MediaRecorder & Web Audio API
-            </span>
+                    <strong class:green={!!stream && mode === 'video'}>
+                        {stream && mode === 'video'
+                            ? 'Active'
+                            : 'Inactive'}
+                    </strong>
+                </div>
 
-        </footer>
+                <div class="info-row">
+                    <span>Microphone</span>
+
+                    <strong class:green={!!stream}>
+                        {stream ? 'Active' : 'Inactive'}
+                    </strong>
+                </div>
+
+                {#if mode === 'video'}
+
+                    <div class="info-row">
+                        <span>Resolution</span>
+                        <strong>{resolution || '—'}</strong>
+                    </div>
+
+                    <div class="info-row">
+                        <span>Frame rate</span>
+                        <strong>{fps ? `${fps} FPS` : '—'}</strong>
+                    </div>
+
+                {/if}
+
+                <div class="info-row">
+                    <span>Encoder</span>
+                    <strong>MediaRecorder</strong>
+                </div>
+
+            </section>
+
+            <!-- Informationen zur ausgewählten Datei -->
+
+            {#if selectedRecording}
+
+                <section class="property-section">
+
+                    <div class="property-heading">
+                        <h3>File information</h3>
+                    </div>
+
+                    <div class="selected-file-name">
+                        {selectedRecording.name}
+                    </div>
+
+                    <div class="info-row">
+                        <span>Format</span>
+                        <strong>{selectedRecording.format}</strong>
+                    </div>
+
+                    <div class="info-row">
+                        <span>Size</span>
+                        <strong>{formatSize(selectedRecording.size)}</strong>
+                    </div>
+
+                    <div class="info-row">
+                        <span>Duration</span>
+                        <strong>{formatTime(selectedRecording.duration)}</strong>
+                    </div>
+
+                    {#if selectedRecording.mode === 'video'}
+
+                        <div class="info-row">
+                            <span>Resolution</span>
+                            <strong>{selectedRecording.resolution}</strong>
+                        </div>
+
+                        <div class="info-row">
+                            <span>Frame rate</span>
+                            <strong>
+                                {selectedRecording.fps || '—'} FPS
+                            </strong>
+                        </div>
+
+                    {/if}
+
+                    <p class="property-note">
+                        {selectedRecording.date.toLocaleString()}
+                    </p>
+
+                    <a
+                        class="export-button"
+                        href={selectedRecording.url}
+                        download={`${selectedRecording.name}.${selectedRecording.format.toLowerCase()}`}
+                    >
+                        <Download size={15} />
+                        Export recording
+                    </a>
+
+                </section>
+
+            {/if}
+
+            <!-- Datenschutz -->
+
+            <div class="privacy-note">
+
+                <ShieldCheck size={18} />
+
+                <div>
+                    <strong>Private workspace</strong>
+
+                    <p>
+                        Recordings stay in your browser.
+                        Export your files before closing this page.
+                    </p>
+                </div>
+
+            </div>
+
+        </aside>
 
     </main>
 
+    <!-- Statusleiste -->
+
+    <footer class="statusbar">
+
+        <div class="statusbar-left">
+
+            <span class="connection-dot"></span>
+
+            <span>Local workspace</span>
+
+            <span class="footer-divider"></span>
+
+            <span>MediaRecorder API</span>
+
+        </div>
+
+        <div class="statusbar-right">
+
+            <span>{recordings.length} files</span>
+
+            <span class="footer-divider"></span>
+
+            <span>{formatSize(totalSize)}</span>
+
+            <span class="footer-divider"></span>
+
+            <span>Media Studio 1.0</span>
+
+        </div>
+
+    </footer>
+
 </div>
+
+<style>
+    /* Grunddesign */
+
+    :global(body) {
+        margin: 0;
+        background: #191b1c;
+        color: #d5d8d9;
+        font-family: Arial, Helvetica, sans-serif;
+        color-scheme: dark;
+    }
+
+    .studio {
+        --background: #191b1c;
+        --panel: #242627;
+        --surface: #2c2e30;
+        --border: #383b3d;
+        --muted: #92999c;
+        --accent: #5ed5bd;
+        --red: #e34d55;
+
+        min-height: 100dvh;
+        display: flex;
+        flex-direction: column;
+        background: var(--background);
+        font-size: 13px;
+    }
+
+    .studio * {
+        box-sizing: border-box;
+    }
+
+    button,
+    input,
+    select,
+    a {
+        font: inherit;
+    }
+
+    button,
+    a {
+        transition:
+            background 150ms,
+            color 150ms,
+            border-color 150ms;
+    }
+
+    button {
+        cursor: pointer;
+    }
+
+    button:disabled {
+        opacity: 0.4;
+        cursor: not-allowed;
+    }
+
+    button:focus-visible,
+    a:focus-visible,
+    input:focus-visible,
+    select:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+    }
+
+    /* Hauptnavigation */
+
+    .titlebar {
+        height: 65px;
+        padding: 0 22px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        background: #202223;
+        border-bottom: 1px solid var(--border);
+    }
+
+    .brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+    }
+
+    .brand-icon {
+        width: 38px;
+        height: 38px;
+        display: grid;
+        place-items: center;
+        color: var(--accent);
+        background: #172d28;
+        border: 1px solid #34584f;
+        border-radius: 6px;
+    }
+
+    .brand h1 {
+        margin: 0;
+        font-size: 20px;
+        font-weight: 600;
+        letter-spacing: -0.7px;
+        color: #f0f2f2;
+    }
+
+    .brand h1 span {
+        color: var(--accent);
+    }
+
+    .brand p {
+        margin: 4px 0 0;
+        font-size: 8px;
+        letter-spacing: 1.8px;
+        color: var(--muted);
+    }
+
+    .titlebar-center {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--muted);
+        font-size: 12px;
+    }
+
+    .project-dot {
+        width: 6px;
+        height: 6px;
+        background: #8d9598;
+        border-radius: 50%;
+    }
+
+    .privacy {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        color: var(--accent);
+        font-size: 11px;
+    }
+
+    /* Werkzeugleiste */
+
+    .toolbar {
+        min-height: 49px;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 7px 15px;
+        background: var(--panel);
+        border-bottom: 1px solid #101112;
+    }
+
+    .mode-switch {
+        display: flex;
+        gap: 3px;
+        padding: 3px;
+        background: #191b1c;
+        border: 1px solid #35383a;
+        border-radius: 4px;
+    }
+
+    .mode-switch button {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 17px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: #a5abad;
+        border-radius: 2px;
+        font-size: 12px;
+    }
+
+    .mode-switch button.active {
+        color: var(--accent);
+        background: #303b39;
+        border-color: #41544f;
+    }
+
+    .mode-switch button.active:disabled {
+        opacity: 0.85;
+    }
+
+    .mode-switch button:hover:not(:disabled) {
+        background: #35393b;
+    }
+
+    .toolbar-divider {
+        height: 25px;
+        width: 1px;
+        background: var(--border);
+    }
+
+    .device-button {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        padding: 8px 12px;
+        border: 1px solid #44484a;
+        background: #303234;
+        color: #c8cdcf;
+        border-radius: 3px;
+        font-size: 11px;
+    }
+
+    .device-button:hover:not(:disabled) {
+        background: #3b4042;
+    }
+
+    .device-button.enabled {
+        color: var(--accent);
+        border-color: #45665d;
+    }
+
+    .toolbar-spacer {
+        flex: 1;
+    }
+
+    .status {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 12px;
+        color: #b8bfc1;
+    }
+
+    .status-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #747b7e;
+    }
+
+    .status-dot.ready {
+        background: var(--accent);
+    }
+
+    .status-dot.rec {
+        background: var(--red);
+        animation: blink 1.4s infinite;
+    }
+
+    .status-dot.hold {
+        background: #d6b45c;
+    }
+
+    .status-dot.busy {
+        background: #76a9e4;
+    }
+
+    /* Hauptlayout */
+
+    .workspace {
+        display: grid;
+        grid-template-columns: 245px minmax(0, 1fr) 265px;
+        flex: 1;
+        min-height: calc(100dvh - 143px);
+    }
+
+    .files-panel,
+    .properties-panel {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        background: var(--panel);
+    }
+
+    .files-panel {
+        border-right: 1px solid #101112;
+    }
+
+    .properties-panel {
+        border-left: 1px solid #101112;
+    }
+
+    .panel-heading {
+        min-height: 42px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 14px;
+        background: #2c2e30;
+        border-bottom: 1px solid #151718;
+    }
+
+    .panel-heading > div {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: #a9b1b3;
+    }
+
+    .panel-heading h2 {
+        margin: 0;
+        font-size: 12px;
+        font-weight: 600;
+        color: #e0e3e4;
+    }
+
+    .file-count {
+        font-family: monospace;
+        font-size: 11px;
+        color: var(--muted);
+    }
+
+    /* Dateibrowser */
+
+    .file-table-heading {
+        display: flex;
+        justify-content: space-between;
+        padding: 10px 13px;
+        color: #8b9396;
+        background: #202223;
+        border-bottom: 1px solid var(--border);
+        font-size: 10px;
+    }
+
+    .file-list {
+        flex: 1;
+        overflow-y: auto;
+        min-height: 180px;
+    }
+
+    .file-entry {
+        border-bottom: 1px solid #333638;
+        border-left: 2px solid transparent;
+    }
+
+    .file-entry.selected {
+        background: #303b39;
+        border-left-color: var(--accent);
+    }
+
+    .file-main {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        padding: 13px 10px;
+        border: 0;
+        background: transparent;
+        text-align: left;
+        color: #d5d9da;
+    }
+
+    .file-main:hover:not(:disabled) {
+        background: #303537;
+    }
+
+    .file-icon {
+        color: var(--accent);
+        flex-shrink: 0;
+    }
+
+    .file-text {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        flex: 1;
+        min-width: 0;
+    }
+
+    .file-name {
+        font-size: 11px;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
+
+    .file-meta {
+        font-size: 9px;
+        color: var(--muted);
+    }
+
+    .file-duration {
+        font-family: monospace;
+        font-size: 10px;
+        color: #a4abad;
+    }
+
+    .file-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 3px;
+        padding: 0 10px 8px;
+    }
+
+    .file-actions button,
+    .file-actions a,
+    .rename-row button {
+        display: grid;
+        place-items: center;
+        width: 26px;
+        height: 25px;
+        border: 0;
+        background: transparent;
+        color: #a2aaad;
+        border-radius: 3px;
+    }
+
+    .file-actions button:hover,
+    .file-actions a:hover,
+    .rename-row button:hover {
+        background: #414749;
+        color: var(--accent);
+    }
+
+    .file-actions .delete-button:hover {
+        color: var(--red);
+    }
+
+    .rename-row {
+        display: flex;
+        align-items: center;
+        gap: 3px;
+        padding: 0 10px 10px;
+    }
+
+    .rename-row input {
+        width: 100%;
+        min-width: 0;
+        padding: 6px;
+        background: #181a1b;
+        color: #e2e5e6;
+        border: 1px solid #4a5552;
+        border-radius: 2px;
+        font-size: 11px;
+    }
+
+    .empty-files {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 9px;
+        padding: 55px 20px;
+        text-align: center;
+        color: #6e777a;
+    }
+
+    .empty-files p {
+        margin: 4px 0 0;
+        font-size: 12px;
+        color: #b2b9bb;
+    }
+
+    .empty-files span {
+        font-size: 11px;
+        line-height: 1.6;
+    }
+
+    .files-bottom {
+        padding: 13px;
+        border-top: 1px solid var(--border);
+    }
+
+    .storage-info {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 10px;
+        color: var(--muted);
+    }
+
+    .storage-info strong {
+        margin-left: auto;
+        color: #d3d8d9;
+        font-weight: 400;
+        font-family: monospace;
+    }
+
+    .clear-button {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        width: 100%;
+        padding: 9px;
+        margin-top: 14px;
+        border: 1px solid #404446;
+        border-radius: 3px;
+        background: #2b2e30;
+        color: #b6bec0;
+        font-size: 11px;
+    }
+
+    .clear-button:hover:not(:disabled) {
+        color: #f08489;
+        background: #3b292c;
+        border-color: #654044;
+    }
+
+    /* Zentraler Editor */
+
+    .editor {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        background: #191b1c;
+    }
+
+    .editor-tabs {
+        display: flex;
+        min-height: 42px;
+        background: #242627;
+        border-bottom: 1px solid #101112;
+        overflow-x: auto;
+    }
+
+    .editor-tabs button {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 115px;
+        max-width: 230px;
+        padding: 0 17px;
+        border: 0;
+        border-right: 1px solid #161819;
+        border-top: 2px solid transparent;
+        background: #242627;
+        color: #939b9e;
+        font-size: 11px;
+        white-space: nowrap;
+    }
+
+    .editor-tabs button.current {
+        border-top-color: var(--accent);
+        background: #191b1c;
+        color: #e1e5e5;
+    }
+
+    .editor-tabs button:hover:not(:disabled) {
+        color: var(--accent);
+    }
+
+    .tab-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .editor-heading {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        min-height: 38px;
+        padding: 0 15px;
+        background: #202223;
+        border-bottom: 1px solid var(--border);
+    }
+
+    .editor-label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 11px;
+        color: #adb5b7;
+    }
+
+    .editor-format {
+        color: #929b9d;
+        font-family: monospace;
+        font-size: 10px;
+    }
+
+    /* Kamera-Monitor */
+
+    .monitor {
+        position: relative;
+        flex: 1;
+        min-height: 380px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        background: #101212;
+    }
+
+    .monitor-grid {
+        position: absolute;
+        inset: 0;
+        background-image:
+            linear-gradient(#ffffff04 1px, transparent 1px),
+            linear-gradient(90deg, #ffffff04 1px, transparent 1px);
+        background-size: 32px 32px;
+        pointer-events: none;
+    }
+
+    .monitor-crosshair {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+    }
+
+    .monitor-crosshair::before,
+    .monitor-crosshair::after {
+        content: '';
+        position: absolute;
+        background: #ffffff08;
+    }
+
+    .monitor-crosshair::before {
+        left: 50%;
+        top: 0;
+        bottom: 0;
+        width: 1px;
+    }
+
+    .monitor-crosshair::after {
+        top: 50%;
+        left: 0;
+        right: 0;
+        height: 1px;
+    }
+
+    .live-video,
+    .playback-video {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        background: #101212;
+    }
+
+    .standby-content {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding: 25px;
+        text-align: center;
+    }
+
+    .standby-icon {
+        display: grid;
+        place-items: center;
+        width: 77px;
+        height: 77px;
+        margin-bottom: 21px;
+        border: 1px solid #353c3b;
+        background: #1c2221;
+        color: #738581;
+        border-radius: 5px;
+    }
+
+    .standby-content h2 {
+        margin: 0;
+        font-size: 18px;
+        font-weight: 500;
+        color: #d0d6d6;
+        letter-spacing: -0.4px;
+    }
+
+    .standby-content p {
+        margin: 10px 0 24px;
+        color: #788284;
+        font-size: 12px;
+        line-height: 1.6;
+    }
+
+    .enable-button {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        padding: 10px 19px;
+        border: 1px solid #43685e;
+        border-radius: 3px;
+        background: #223c35;
+        color: var(--accent);
+        font-size: 12px;
+    }
+
+    .enable-button:hover:not(:disabled) {
+        background: #315348;
+        border-color: var(--accent);
+    }
+
+    .live-audio {
+        width: 100%;
+        min-width: 0;
+    }
+
+    .recording-indicator {
+        position: absolute;
+        top: 15px;
+        right: 15px;
+        z-index: 2;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        padding: 7px 10px;
+        background: #311b1d;
+        color: #ff777e;
+        border: 1px solid #7b393f;
+        font-family: monospace;
+        font-size: 11px;
+        border-radius: 2px;
+    }
+
+    .recording-indicator span {
+        width: 7px;
+        height: 7px;
+        background: var(--red);
+        border-radius: 50%;
+        animation: blink 1.4s infinite;
+    }
+
+    .recording-indicator.paused {
+        color: #e1bc63;
+        background: #332c1c;
+        border-color: #6a5830;
+    }
+
+    .resolution-indicator {
+        position: absolute;
+        right: 15px;
+        bottom: 15px;
+        padding: 6px 9px;
+        background: #111b;
+        color: #d3d9da;
+        font-family: monospace;
+        font-size: 10px;
+    }
+
+    /* Audio-Wiedergabe */
+
+    .audio-playback {
+        width: 100%;
+        padding: 35px;
+        text-align: center;
+    }
+
+    .audio-file-symbol {
+        display: grid;
+        place-items: center;
+        width: 120px;
+        height: 120px;
+        margin: 0 auto 25px;
+        background: #172622;
+        border: 1px solid #2c453d;
+        color: var(--accent);
+    }
+
+    .audio-playback h2 {
+        margin: 0;
+        color: #e1e6e5;
+        font-size: 18px;
+        font-weight: 500;
+        overflow-wrap: anywhere;
+    }
+
+    .audio-playback p {
+        color: var(--muted);
+        font-size: 12px;
+        margin: 10px 0 25px;
+    }
+
+    .audio-playback audio {
+        width: 100%;
+        max-width: 420px;
+    }
+
+    .monitor-footer {
+        display: flex;
+        justify-content: space-between;
+        padding: 9px 14px;
+        background: #1d2021;
+        border-top: 1px solid #333738;
+        border-bottom: 1px solid #101112;
+        color: #838d90;
+        font-family: monospace;
+        font-size: 9px;
+        letter-spacing: 0.7px;
+    }
+
+    /* Transportleiste */
+
+    .transport {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 18px;
+        padding: 22px 18px;
+        background: #282b2c;
+        border-bottom: 1px solid #101112;
+    }
+
+    .time-display > span,
+    .transport-description > span {
+        font-size: 9px;
+        color: #879194;
+        letter-spacing: 1.3px;
+    }
+
+    .timecode {
+        margin-top: 6px;
+        color: var(--accent);
+        font-family: 'SF Mono', Consolas, monospace;
+        font-size: clamp(22px, 2.3vw, 35px);
+        font-weight: 400;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: -1px;
+    }
+
+    .timecode.recording-time {
+        color: #f46b72;
+    }
+
+    .timecode.paused-time {
+        color: #d6b45c;
+    }
+
+    .transport-controls {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+    }
+
+    .transport-button {
+        display: grid;
+        place-items: center;
+        width: 40px;
+        height: 39px;
+        border: 1px solid #484d4f;
+        border-radius: 3px;
+        background: #343739;
+        color: #d0d5d7;
+    }
+
+    .transport-button:hover:not(:disabled) {
+        background: #454b4d;
+        border-color: #697274;
+    }
+
+    .transport-button.input-active {
+        color: var(--accent);
+        background: #2a4039;
+        border-color: #48665d;
+    }
+
+    .transport-button.pause-active {
+        color: #e1bc63;
+        background: #423a28;
+        border-color: #71613c;
+    }
+
+    .record-button {
+        display: grid;
+        place-items: center;
+        width: 49px;
+        height: 39px;
+        background: #3a292c;
+        border: 1px solid #764148;
+        border-radius: 3px;
+    }
+
+    .record-button span {
+        width: 19px;
+        height: 19px;
+        background: var(--red);
+        border-radius: 50%;
+    }
+
+    .record-button:hover:not(:disabled) {
+        background: #543036;
+        border-color: #e34d55;
+    }
+
+    .transport-description {
+        text-align: right;
+    }
+
+    .transport-description p {
+        margin: 7px 0 0;
+        font-size: 11px;
+        color: #b7c0c2;
+    }
+
+    /* Session-Leiste */
+
+    .session-strip {
+        display: grid;
+        grid-template-columns: 1.5fr 1fr 1fr 0.5fr;
+        background: #202223;
+        padding: 16px;
+        gap: 15px;
+        border-bottom: 1px solid var(--border);
+    }
+
+    .session-strip > div {
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        min-width: 0;
+    }
+
+    .session-strip span {
+        font-size: 9px;
+        color: #7e888b;
+        letter-spacing: 1px;
+    }
+
+    .session-strip strong {
+        font-size: 11px;
+        color: #c6cecf;
+        font-weight: 400;
+    }
+
+    /* Properties */
+
+    .property-section {
+        padding: 16px 14px;
+        border-bottom: 1px solid var(--border);
+    }
+
+    .property-heading {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 17px;
+        color: #899396;
+    }
+
+    .property-heading h3 {
+        margin: 0;
+        color: #d5dadb;
+        font-size: 12px;
+        font-weight: 600;
+    }
+
+    .icon-button {
+        display: grid;
+        place-items: center;
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        border: 1px solid #424749;
+        background: #2d3032;
+        color: #9ba5a8;
+        border-radius: 2px;
+    }
+
+    .icon-button:hover:not(:disabled) {
+        color: var(--accent);
+        background: #3a4241;
+    }
+
+    .field {
+        display: block;
+        margin-bottom: 15px;
+    }
+
+    .field > span {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        margin-bottom: 8px;
+        color: #a4adaf;
+        font-size: 11px;
+    }
+
+    .field select {
+        width: 100%;
+        min-width: 0;
+        padding: 9px 7px;
+        background: #191b1c;
+        border: 1px solid #44494b;
+        border-radius: 3px;
+        color: #d2d8da;
+        font-size: 11px;
+    }
+
+    .field select:disabled {
+        opacity: 0.5;
+    }
+
+    .property-note {
+        margin: 12px 0 0;
+        font-size: 10px;
+        line-height: 1.7;
+        color: #8c9699;
+    }
+
+    .field-caption {
+        display: block;
+        margin-bottom: 10px;
+        font-size: 10px;
+        color: #9ca6a9;
+    }
+
+    /* Qualitätseinstellungen */
+
+    .quality-options {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+    }
+
+    .quality-option {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        padding: 10px;
+        border: 1px solid #3b4042;
+        border-radius: 3px;
+        background: #202223;
+        color: #b9c1c3;
+        text-align: left;
+    }
+
+    .quality-option > div {
+        flex: 1;
+    }
+
+    .quality-option.chosen {
+        background: #293a35;
+        border-color: #45645b;
+        color: var(--accent);
+    }
+
+    .quality-option.chosen:disabled {
+        opacity: 0.8;
+    }
+
+    .quality-option:hover:not(:disabled) {
+        border-color: #638b7e;
+    }
+
+    .quality-option strong {
+        display: block;
+        font-size: 11px;
+        font-weight: 500;
+    }
+
+    .quality-option strong span {
+        margin-left: 4px;
+        font-size: 10px;
+        color: #a1acad;
+    }
+
+    .quality-option small {
+        display: block;
+        margin-top: 5px;
+        color: #859092;
+        font-family: monospace;
+        font-size: 10px;
+    }
+
+    .radio-indicator {
+        width: 12px;
+        height: 12px;
+        border: 1px solid #687274;
+        border-radius: 50%;
+    }
+
+    .chosen .radio-indicator {
+        background: var(--accent);
+        border: 3px solid #293a35;
+        outline: 1px solid var(--accent);
+    }
+
+    /* Informationen */
+
+    .info-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 7px 0;
+        font-size: 11px;
+    }
+
+    .info-row > span {
+        color: #929c9e;
+    }
+
+    .info-row strong {
+        font-size: 10px;
+        font-weight: 400;
+        color: #cbd2d4;
+        text-align: right;
+        overflow-wrap: anywhere;
+    }
+
+    .info-row strong.green {
+        color: var(--accent);
+    }
+
+    .selected-file-name {
+        margin-bottom: 10px;
+        color: var(--accent);
+        font-size: 12px;
+        overflow-wrap: anywhere;
+    }
+
+    .export-button {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 10px;
+        margin-top: 15px;
+        border: 1px solid #45685e;
+        border-radius: 3px;
+        background: #263e36;
+        color: var(--accent);
+        text-decoration: none;
+        font-size: 11px;
+    }
+
+    .export-button:hover {
+        background: #34554a;
+    }
+
+    /* Datenschutz */
+
+    .privacy-note {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        padding: 20px 14px;
+        margin-top: auto;
+        color: #7fa99c;
+    }
+
+    .privacy-note > :global(svg) {
+        flex-shrink: 0;
+    }
+
+    .privacy-note strong {
+        color: #a8c0b9;
+        font-size: 11px;
+        font-weight: 500;
+    }
+
+    .privacy-note p {
+        margin: 6px 0 0;
+        color: #879295;
+        font-size: 10px;
+        line-height: 1.7;
+    }
+
+    /* Fehlermeldungen */
+
+    .error-message {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 13px;
+        background: #382427;
+        border-bottom: 1px solid #754147;
+        color: #f38e94;
+        font-size: 12px;
+    }
+
+    .error-message span {
+        flex: 1;
+    }
+
+    .error-message button {
+        background: transparent;
+        border: 0;
+        color: #f38e94;
+    }
+
+    .device-error {
+        color: #f38e94;
+        font-size: 11px;
+    }
+
+    /* Statusleiste */
+
+    .statusbar {
+        min-height: 29px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 15px;
+        padding: 6px 13px;
+        background: #202223;
+        border-top: 1px solid #101112;
+        color: #929c9e;
+        font-size: 10px;
+    }
+
+    .statusbar-left,
+    .statusbar-right {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+    }
+
+    .connection-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--accent);
+    }
+
+    .footer-divider {
+        width: 1px;
+        height: 11px;
+        background: #44494b;
+    }
+
+    /* Animationen */
+
+    @keyframes blink {
+        50% {
+            opacity: 0.35;
+        }
+    }
+
+    @keyframes spin {
+        to {
+            transform: rotate(360deg);
+        }
+    }
+
+    :global(.spinning) {
+        animation: spin 1s linear infinite;
+    }
+
+    /* Responsive Design */
+
+    @media (max-width: 1200px) {
+        .workspace {
+            grid-template-columns: 210px minmax(0, 1fr) 235px;
+        }
+
+        .transport-description {
+            display: none;
+        }
+
+        .transport {
+            justify-content: space-between;
+        }
+    }
+
+    @media (max-width: 1000px) {
+        .workspace {
+            grid-template-columns: 210px minmax(0, 1fr);
+        }
+
+        .properties-panel {
+            grid-column: 1 / -1;
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            border-top: 1px solid #101112;
+            border-left: 0;
+        }
+
+        .properties-panel > .panel-heading {
+            grid-column: 1 / -1;
+        }
+
+        .property-section {
+            border-right: 1px solid var(--border);
+        }
+
+        .monitor {
+            min-height: 440px;
+        }
+    }
+
+    @media (max-width: 700px) {
+        .titlebar {
+            height: 60px;
+            padding: 0 12px;
+        }
+
+        .titlebar-center {
+            display: none;
+        }
+
+        .privacy span {
+            display: none;
+        }
+
+        .toolbar {
+            gap: 7px;
+            padding: 7px;
+            flex-wrap: wrap;
+        }
+
+        .mode-switch button {
+            padding: 7px 10px;
+        }
+
+        .toolbar-divider {
+            display: none;
+        }
+
+        .workspace {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .editor {
+            order: 0;
+        }
+
+        .files-panel {
+            order: 1;
+            border-top: 1px solid #101112;
+            border-right: 0;
+        }
+
+        .properties-panel {
+            order: 2;
+            grid-template-columns: 1fr;
+        }
+
+        .monitor {
+            min-height: 300px;
+        }
+
+        .transport {
+            flex-direction: column;
+            justify-content: center;
+            gap: 17px;
+        }
+
+        .time-display {
+            text-align: center;
+        }
+
+        .timecode {
+            font-size: 33px;
+        }
+
+        .transport-button {
+            width: 47px;
+            height: 43px;
+        }
+
+        .record-button {
+            width: 56px;
+            height: 43px;
+        }
+
+        .session-strip {
+            grid-template-columns: 1fr 1fr;
+        }
+
+        .statusbar {
+            flex-wrap: wrap;
+            font-size: 9px;
+        }
+
+        .statusbar-left,
+        .statusbar-right {
+            gap: 6px;
+        }
+
+        .audio-playback {
+            padding: 20px;
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        button,
+        a {
+            transition: none;
+        }
+
+        .status-dot.rec,
+        .recording-indicator span {
+            animation: none;
+        }
+    }
+</style>
