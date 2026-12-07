@@ -1,4 +1,6 @@
 <script>
+    import { onDestroy } from 'svelte';
+
     let video;
     let stream = $state(null);
     let error = $state('');
@@ -11,18 +13,25 @@
     let fileName = $state('');
     let recordedMode = $state('video');
     let starting = $state(false);
+    let destroyed = false;
 
-    // Kamera und/oder Mikrofon starten
+    // Kamera und Mikrofon starten
     async function startMedia() {
         starting = true;
+        error = '';
 
         try {
-            error = '';
-
-            stream = await navigator.mediaDevices.getUserMedia({
+            const newStream = await navigator.mediaDevices.getUserMedia({
                 video: mode === 'video',
                 audio: true
             });
+
+            if (destroyed) {
+                newStream.getTracks().forEach(track => track.stop());
+                return;
+            }
+
+            stream = newStream;
 
             if (mode === 'video') {
                 video.srcObject = stream;
@@ -36,13 +45,14 @@
 
     // Kamera und Mikrofon stoppen
     function stopMedia() {
-        stream.getTracks().forEach(track => track.stop());
+        if (stream) {
+            stream.getTracks().forEach(track => track.stop());
+            stream = null;
+        }
 
         if (video) {
             video.srcObject = null;
         }
-
-        stream = null;
     }
 
     // Aufnahme starten
@@ -50,16 +60,35 @@
         try {
             error = '';
             chunks = [];
+
             recorder = new MediaRecorder(stream);
 
+            // Aufgenommene Daten sammeln
             recorder.ondataavailable = (event) => {
-                chunks.push(event.data);
+                if (event.data.size > 0) {
+                    chunks.push(event.data);
+                }
             };
 
+            // Aufnahmefehler behandeln
+            recorder.onerror = () => {
+                error = 'Bei der Aufnahme ist ein Fehler aufgetreten.';
+            };
+
+            // Aufnahme verarbeiten
             recorder.onstop = () => {
+                recording = false;
+
+                if (destroyed) return;
+
                 const blob = new Blob(chunks, {
                     type: recorder.mimeType
                 });
+
+                if (blob.size === 0) {
+                    error = 'Die Aufnahme ist leer.';
+                    return;
+                }
 
                 if (mediaUrl) {
                     URL.revokeObjectURL(mediaUrl);
@@ -77,12 +106,11 @@
                 } else {
                     fileName = 'recording.webm';
                 }
-
-                recording = false;
             };
 
             recorder.start();
             recording = true;
+
         } catch {
             error = 'Aufnahme konnte nicht gestartet werden.';
         }
@@ -90,10 +118,22 @@
 
     // Aufnahme stoppen
     function stopRecording() {
-        if (recorder.state === 'recording') {
+        if (recorder && recorder.state === 'recording') {
             recorder.stop();
         }
     }
+
+    // Ressourcen beim Verlassen der Seite freigeben
+    onDestroy(() => {
+        destroyed = true;
+
+        stopRecording();
+        stopMedia();
+
+        if (mediaUrl) {
+            URL.revokeObjectURL(mediaUrl);
+        }
+    });
 </script>
 
 <svelte:head>
