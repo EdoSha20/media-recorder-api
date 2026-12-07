@@ -1,109 +1,145 @@
-
 <script>
     import { onMount } from 'svelte';
 
+    /** @type {{stream: MediaStream}} */
     let { stream } = $props();
 
     let bars = $state(Array(40).fill(4));
     let level = $state(0);
+    let needsResume = $state(false);
+    let error = $state('');
 
+    /** @type {AudioContext | undefined} */
     let audioContext;
-    let analyser;
-    let source;
-    let animationFrame;
+
+    async function resumeAudio() {
+        try {
+            await audioContext?.resume();
+            needsResume = audioContext?.state !== 'running';
+        } catch {
+            needsResume = true;
+        }
+    }
 
     onMount(() => {
-        // AudioContext erstellen
-        audioContext = new AudioContext();
+        try {
+            const context = new AudioContext();
+            audioContext = context;
 
-        // Audiodaten analysieren
-        analyser = audioContext.createAnalyser();
-        analyser.fftSize = 256;
+            const analyser = context.createAnalyser();
+            analyser.fftSize = 256;
 
-        // Mikrofon mit dem Analyser verbinden
-        source = audioContext.createMediaStreamSource(stream);
-        source.connect(analyser);
+            const source = context.createMediaStreamSource(stream);
+            source.connect(analyser);
 
-        const data = new Uint8Array(
-            analyser.frequencyBinCount
-        );
+            const data = new Uint8Array(analyser.frequencyBinCount);
 
-        function animate() {
-            // Aktuelle Frequenzdaten lesen
-            analyser.getByteFrequencyData(data);
+            let animationFrame = 0;
 
-            // Höhe der 40 Balken berechnen
-            bars = Array.from({ length: 40 }, (_, i) => {
-                const value = data[i];
+            function animate() {
+                analyser.getByteFrequencyData(data);
 
-                return Math.max(4, value / 255 * 100);
-            });
+                bars = Array.from({ length: 40 }, (_, i) =>
+                    Math.max(4, data[i] / 255 * 100)
+                );
 
-            // Durchschnittlichen Signalpegel berechnen
-            const average = data.reduce(
-                (sum, value) => sum + value, 0
-            ) / data.length;
+                level = Math.round(
+                    data.reduce((sum, value) => sum + value, 0)
+                    / data.length / 255 * 100
+                );
 
-            level = Math.round(average / 255 * 100);
+                needsResume = context.state !== 'running';
 
-            // Animation wiederholen
-            animationFrame = requestAnimationFrame(animate);
+                animationFrame = requestAnimationFrame(animate);
+            }
+
+            void resumeAudio();
+            animate();
+
+            return () => {
+                cancelAnimationFrame(animationFrame);
+                source.disconnect();
+                analyser.disconnect();
+
+                void context.close().catch(() => {});
+
+                audioContext = undefined;
+            };
+
+        } catch {
+            error = 'Audio visualization is unavailable.';
+            void audioContext?.close().catch(() => {});
         }
-
-        audioContext.resume().catch(console.error);
-
-        animate();
-
-        // Ressourcen freigeben
-        return () => {
-            cancelAnimationFrame(animationFrame);
-            source.disconnect();
-            analyser.disconnect();
-            audioContext.close();
-        };
     });
 </script>
 
-<div class="w-full px-6">
+<div class="w-full px-4 sm:px-6">
 
-    <!-- Audiobalken -->
-    <div
-        class="flex items-center justify-center gap-1 h-28 sm:h-36"
-        aria-hidden="true"
-    >
-        {#each bars as height}
-            <div
-                class="flex-1 max-w-2 rounded-full bg-gradient-to-t from-violet-700 to-violet-300"
-                style:height={`${height}%`}
-            ></div>
-        {/each}
-    </div>
+    {#if error}
 
-    <!-- Signalpegel -->
-    <div class="mt-5 max-w-xs mx-auto">
+        <p role="alert" class="text-center text-red-400 text-sm">
+            {error}
+        </p>
 
-        <div class="flex justify-between text-xs text-zinc-400 mb-2">
-            <span>Signal level</span>
-            <span>{level}%</span>
-        </div>
+    {:else}
 
-        <div class="h-1.5 bg-zinc-800 rounded-full overflow-hidden">
+        <!-- Audiobalken -->
+        <div
+            class="flex items-center justify-center gap-1 h-16 sm:h-28 lg:h-36"
+            aria-hidden="true"
+        >
 
-            <div
-                class="h-full rounded-full bg-violet-500"
-                style:width={`${level}%`}
-            ></div>
+            {#each bars as height}
+
+                <div
+                    class="flex-1 max-w-2 rounded-full bg-gradient-to-t from-violet-700 to-violet-300"
+                    style:height={`${height}%`}
+                ></div>
+
+            {/each}
 
         </div>
 
-    </div>
+        <!-- Signalpegel -->
+        <div class="mt-3 max-w-xs mx-auto">
 
-    <p class="text-center text-violet-400 text-sm mt-5">
-        Microphone is active
-    </p>
+            <div class="flex justify-between text-xs text-zinc-400 mb-2">
+                <span>Signal level</span>
+                <span>{level}%</span>
+            </div>
 
-    <p class="text-center text-zinc-500 text-xs mt-2">
-        Real-time audio visualization
-    </p>
+            <div class="h-1.5 bg-zinc-800 rounded-full overflow-hidden">
+
+                <div
+                    class="h-full rounded-full bg-violet-500"
+                    style:width={`${level}%`}
+                ></div>
+
+            </div>
+
+        </div>
+
+        {#if needsResume}
+
+            <button
+                onclick={resumeAudio}
+                class="block mx-auto mt-3 text-sm text-violet-400 underline"
+            >
+                Enable visualizer
+            </button>
+
+        {:else}
+
+            <p class="text-center text-violet-400 text-sm mt-3">
+                Microphone is active
+            </p>
+
+        {/if}
+
+        <p class="text-center text-zinc-500 text-xs mt-2">
+            Real-time audio visualization
+        </p>
+
+    {/if}
 
 </div>
