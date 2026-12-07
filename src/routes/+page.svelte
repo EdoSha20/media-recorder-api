@@ -1,6 +1,21 @@
 <script>
     import { onDestroy } from 'svelte';
 
+    import {
+        AudioLines,
+        Video,
+        VideoOff,
+        Mic,
+        MicOff,
+        ShieldCheck,
+        Circle,
+        Square,
+        Download,
+        FolderOpen,
+        AlertCircle,
+        Trash2
+    } from 'lucide-svelte';
+
     let video;
     let stream = $state(null);
     let error = $state('');
@@ -9,11 +24,14 @@
     let recorder;
     let chunks = [];
     let recording = $state(false);
+    let starting = $state(false);
+    let destroyed = false;
+
     let mediaUrl = $state('');
     let fileName = $state('');
     let recordedMode = $state('video');
-    let starting = $state(false);
-    let destroyed = false;
+    let fileSize = $state('');
+    let fileFormat = $state('');
 
     // Kamera und Mikrofon starten
     async function startMedia() {
@@ -37,7 +55,7 @@
                 video.srcObject = stream;
             }
         } catch {
-            error = 'Kamera oder Mikrofon nicht verfügbar.';
+            error = 'Could not access your camera or microphone.';
         } finally {
             starting = false;
         }
@@ -63,30 +81,27 @@
 
             recorder = new MediaRecorder(stream);
 
-            // Aufgenommene Daten sammeln
             recorder.ondataavailable = (event) => {
                 if (event.data.size > 0) {
                     chunks.push(event.data);
                 }
             };
 
-            // Aufnahmefehler behandeln
             recorder.onerror = () => {
-                error = 'Bei der Aufnahme ist ein Fehler aufgetreten.';
+                error = 'An error occurred during recording.';
             };
 
-            // Aufnahme verarbeiten
             recorder.onstop = () => {
                 recording = false;
 
                 if (destroyed) return;
 
                 const blob = new Blob(chunks, {
-                    type: recorder.mimeType
+                    type: recorder.mimeType || chunks[0]?.type
                 });
 
                 if (blob.size === 0) {
-                    error = 'Die Aufnahme ist leer.';
+                    error = 'The recording is empty.';
                     return;
                 }
 
@@ -97,22 +112,26 @@
                 mediaUrl = URL.createObjectURL(blob);
                 recordedMode = mode;
 
+                // Dateiformat bestimmen
                 if (blob.type.includes('mp4')) {
-                    fileName = mode === 'video'
-                        ? 'recording.mp4'
-                        : 'recording.m4a';
+                    fileFormat = mode === 'video' ? 'MP4' : 'M4A';
                 } else if (blob.type.includes('ogg')) {
-                    fileName = 'recording.ogg';
+                    fileFormat = 'OGG';
                 } else {
-                    fileName = 'recording.webm';
+                    fileFormat = 'WEBM';
                 }
+
+                fileName = `recording.${fileFormat.toLowerCase()}`;
+
+                // Dateigröße berechnen
+                fileSize = (blob.size / 1024 / 1024).toFixed(2) + ' MB';
             };
 
             recorder.start();
             recording = true;
 
         } catch {
-            error = 'Aufnahme konnte nicht gestartet werden.';
+            error = 'Could not start recording.';
         }
     }
 
@@ -123,176 +142,473 @@
         }
     }
 
-    // Ressourcen beim Verlassen der Seite freigeben
-    onDestroy(() => {
-        destroyed = true;
-
-        stopRecording();
-        stopMedia();
-
+    // Aufnahme löschen
+    function deleteRecording() {
         if (mediaUrl) {
             URL.revokeObjectURL(mediaUrl);
         }
+
+        mediaUrl = '';
+        fileName = '';
+        fileSize = '';
+        fileFormat = '';
+    }
+
+    // Ressourcen freigeben
+    onDestroy(() => {
+        destroyed = true;
+        stopRecording();
+        stopMedia();
+        deleteRecording();
     });
 </script>
 
 <svelte:head>
-    <title>Media Studio</title>
+    <title>Media Studio — Recording Workspace</title>
+    <meta
+        name="description"
+        content="Record, preview and download audio and video."
+    />
 </svelte:head>
 
-<main class="min-h-screen bg-slate-950 text-white p-8">
+<div class="min-h-screen bg-zinc-950 text-zinc-100">
 
-    <div class="max-w-3xl mx-auto">
+    <!-- Navigation -->
+    <header class="border-b border-zinc-800">
 
-        <h1 class="text-4xl font-bold text-center mb-2">
-            Media Studio
-        </h1>
+        <div class="max-w-6xl mx-auto px-6 py-5 flex items-center justify-between gap-4">
 
-        <p class="text-slate-400 text-center mb-8">
-            Record, preview and download.
-        </p>
+            <div class="flex items-center gap-3">
 
-        <!-- Aufnahmemodus auswählen -->
-        <div class="flex justify-center gap-4 mb-6">
+                <div class="bg-violet-600 p-3 rounded-xl">
+                    <AudioLines size={25} />
+                </div>
 
-            <button
-                onclick={() => mode = 'video'}
-                disabled={!!stream || starting}
-                class="px-8 py-3 rounded-lg
-                {mode === 'video' ? 'bg-indigo-600' : 'bg-slate-800'}"
-            >
-                Video
-            </button>
-
-            <button
-                onclick={() => mode = 'audio'}
-                disabled={!!stream || starting}
-                class="px-8 py-3 rounded-lg
-                {mode === 'audio' ? 'bg-indigo-600' : 'bg-slate-800'}"
-            >
-                Audio
-            </button>
-
-        </div>
-
-        <!-- Live-Vorschau -->
-        {#if mode === 'video'}
-
-            <h2 class="text-xl mb-3">Camera Preview</h2>
-
-            <video
-                bind:this={video}
-                autoplay
-                muted
-                playsinline
-                class="w-full aspect-video bg-black rounded-xl"
-            ></video>
-
-        {:else}
-
-            <div class="bg-slate-900 rounded-xl p-16 text-center">
-
-                <p class="text-5xl mb-4">🎙️</p>
-
-                <h2 class="text-xl font-semibold">
-                    Audio Recorder
-                </h2>
-
-                <p class="text-slate-400 mt-2">
-                    {stream ? 'Microphone active' : 'Microphone inactive'}
-                </p>
+                <div>
+                    <h1 class="text-xl font-bold">Media Studio</h1>
+                    <p class="text-xs text-zinc-500">
+                        Recording workspace
+                    </p>
+                </div>
 
             </div>
 
-        {/if}
-
-        <!-- Steuerung -->
-        <div class="flex flex-wrap justify-center gap-3 mt-6">
-
-            <button
-                onclick={startMedia}
-                disabled={!!stream || starting}
-                class="bg-indigo-600 px-5 py-3 rounded-lg disabled:opacity-50"
-            >
-                {mode === 'video' ? 'Start Camera' : 'Start Microphone'}
-            </button>
-
-            <button
-                onclick={stopMedia}
-                disabled={!stream || recording}
-                class="bg-slate-700 px-5 py-3 rounded-lg disabled:opacity-50"
-            >
-                {mode === 'video' ? 'Stop Camera' : 'Stop Microphone'}
-            </button>
-
-            <button
-                onclick={startRecording}
-                disabled={!stream || recording}
-                class="bg-red-600 px-5 py-3 rounded-lg disabled:opacity-50"
-            >
-                Start Recording
-            </button>
-
-            <button
-                onclick={stopRecording}
-                disabled={!recording}
-                class="bg-slate-700 px-5 py-3 rounded-lg disabled:opacity-50"
-            >
-                Stop Recording
-            </button>
+            <div class="hidden sm:flex items-center gap-2 text-emerald-400 text-sm">
+                <ShieldCheck size={18} />
+                Local & Private
+            </div>
 
         </div>
 
-        <!-- Aufnahmestatus -->
-        {#if recording}
-            <p class="text-red-400 text-center mt-4">
-                ● Recording...
+    </header>
+
+    <main class="max-w-6xl mx-auto px-6 py-10">
+
+        <!-- Seitentitel -->
+        <div class="mb-8">
+
+            <p class="text-violet-400 text-xs font-semibold tracking-widest uppercase mb-3">
+                Recording Studio
             </p>
-        {/if}
 
-        <!-- Fehlermeldung -->
-        {#if error}
-            <p class="text-red-400 text-center mt-4">
-                {error}
-            </p>
-        {/if}
-
-        <!-- Vorschau der Aufnahme -->
-        {#if mediaUrl}
-
-            <h2 class="text-xl mt-8 mb-3">
-                Recorded {recordedMode === 'video' ? 'Video' : 'Audio'}
+            <h2 class="text-3xl sm:text-4xl font-bold mb-2">
+                Create something great.
             </h2>
 
-            {#if recordedMode === 'video'}
+            <p class="text-zinc-500">
+                Capture your moments. Record, preview and download.
+            </p>
 
-                <video
-                    src={mediaUrl}
-                    controls
-                    class="w-full rounded-xl"
-                ></video>
+        </div>
+
+        <!-- Dashboard -->
+        <div class="grid lg:grid-cols-3 gap-6">
+
+            <!-- Aufnahmebereich -->
+            <section class="lg:col-span-2 bg-zinc-900 border border-zinc-800 rounded-2xl p-5 sm:p-6">
+
+                <h3 class="text-lg font-semibold mb-5">
+                    New recording
+                </h3>
+
+                <!-- Modus auswählen -->
+                <div class="grid grid-cols-2 gap-2 bg-zinc-950 p-1.5 rounded-xl mb-6">
+
+                    <button
+                        onclick={() => mode = 'video'}
+                        disabled={!!stream || starting}
+                        aria-pressed={mode === 'video'}
+                        class="flex items-center justify-center gap-2 py-3 rounded-lg transition
+                        {mode === 'video'
+                            ? 'bg-violet-600 text-white'
+                            : 'text-zinc-400 hover:bg-zinc-800'}"
+                    >
+                        <Video size={19} />
+                        Video
+                    </button>
+
+                    <button
+                        onclick={() => mode = 'audio'}
+                        disabled={!!stream || starting}
+                        aria-pressed={mode === 'audio'}
+                        class="flex items-center justify-center gap-2 py-3 rounded-lg transition
+                        {mode === 'audio'
+                            ? 'bg-violet-600 text-white'
+                            : 'text-zinc-400 hover:bg-zinc-800'}"
+                    >
+                        <Mic size={19} />
+                        Audio
+                    </button>
+
+                </div>
+
+                <!-- Status -->
+                <div class="flex items-center justify-between mb-3 text-sm">
+
+                    <div class="flex items-center gap-2">
+
+                        <span class="w-2.5 h-2.5 rounded-full
+                            {recording
+                                ? 'bg-red-500 animate-pulse'
+                                : stream
+                                    ? 'bg-emerald-500'
+                                    : 'bg-zinc-500'}">
+                        </span>
+
+                        <span class="text-zinc-400">
+                            {recording
+                                ? 'Recording'
+                                : starting
+                                    ? 'Connecting'
+                                    : stream
+                                        ? 'Ready'
+                                        : 'Standby'}
+                        </span>
+
+                    </div>
+
+                    <span class="text-zinc-500 text-xs">
+                        {mode === 'video'
+                            ? 'Camera + Microphone'
+                            : 'Microphone only'}
+                    </span>
+
+                </div>
+
+                <!-- Live-Vorschau -->
+                <div class="relative aspect-video bg-zinc-950 rounded-xl overflow-hidden">
+
+                    {#if mode === 'video'}
+
+                        <video
+                            bind:this={video}
+                            autoplay
+                            muted
+                            playsinline
+                            class="w-full h-full object-contain"
+                        ></video>
+
+                    {/if}
+
+                    {#if !stream || mode === 'audio'}
+
+                        <div class="absolute inset-0 flex flex-col items-center justify-center gap-4">
+
+                            <div class="bg-zinc-800 rounded-full p-5 text-zinc-400">
+
+                                {#if mode === 'video'}
+                                    <VideoOff size={32} />
+                                {:else if stream}
+                                    <Mic size={32} />
+                                {:else}
+                                    <MicOff size={32} />
+                                {/if}
+
+                            </div>
+
+                            <p class="font-medium">
+                                {stream
+                                    ? 'Microphone is active'
+                                    : mode === 'video'
+                                        ? 'Your camera is off'
+                                        : 'Your microphone is off'}
+                            </p>
+
+                            <p class="text-zinc-500 text-xs text-center px-4">
+                                {stream
+                                    ? 'Ready to capture your audio'
+                                    : 'Enable your device to start recording'}
+                            </p>
+
+                        </div>
+
+                    {/if}
+
+                    {#if recording}
+
+                        <div class="absolute top-4 left-4 bg-red-600 px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-2">
+                            <span class="w-2 h-2 rounded-full bg-white animate-pulse"></span>
+                            REC
+                        </div>
+
+                    {/if}
+
+                </div>
+
+                <!-- Aufnahme-Steuerung -->
+                <div class="flex items-center justify-center gap-5 mt-8">
+
+                    <!-- Kamera / Mikrofon -->
+                    <button
+                        onclick={() => stream ? stopMedia() : startMedia()}
+                        disabled={recording || starting}
+                        aria-label={stream ? 'Disable device' : 'Enable device'}
+                        title={stream ? 'Disable device' : 'Enable device'}
+                        class="w-12 h-12 rounded-full bg-zinc-800 hover:bg-zinc-700 flex items-center justify-center transition disabled:opacity-30"
+                    >
+
+                        {#if mode === 'video'}
+
+                            {#if stream}
+                                <Video size={21} />
+                            {:else}
+                                <VideoOff size={21} />
+                            {/if}
+
+                        {:else}
+
+                            {#if stream}
+                                <Mic size={21} />
+                            {:else}
+                                <MicOff size={21} />
+                            {/if}
+
+                        {/if}
+
+                    </button>
+
+                    <!-- Aufnahme starten -->
+                    <button
+                        onclick={startRecording}
+                        disabled={!stream || recording}
+                        aria-label="Start recording"
+                        title="Start recording"
+                        class="w-16 h-16 border-2 border-zinc-600 rounded-full flex items-center justify-center hover:border-red-500 transition disabled:opacity-30"
+                    >
+                        <Circle
+                            size={44}
+                            fill="#ef4444"
+                            stroke="#ef4444"
+                        />
+                    </button>
+
+                    <!-- Aufnahme stoppen -->
+                    <button
+                        onclick={stopRecording}
+                        disabled={!recording}
+                        aria-label="Stop recording"
+                        title="Stop recording"
+                        class="w-12 h-12 rounded-full bg-zinc-800 hover:bg-zinc-700 flex items-center justify-center transition disabled:opacity-30"
+                    >
+                        <Square size={19} fill="currentColor" />
+                    </button>
+
+                </div>
+
+                <p class="text-center text-zinc-500 text-xs mt-4">
+                    Enable device · Record · Stop
+                </p>
+
+                <!-- Fehlermeldung -->
+                {#if error}
+
+                    <div role="alert" class="mt-5 bg-red-500/10 border border-red-500/20 text-red-400 p-4 rounded-xl flex items-center gap-3 text-sm">
+                        <AlertCircle size={20} />
+                        {error}
+                    </div>
+
+                {/if}
+
+            </section>
+
+            <!-- Seitenbereich -->
+            <aside class="space-y-6">
+
+                <!-- Session Information -->
+                <section class="bg-zinc-900 border border-zinc-800 rounded-2xl p-6">
+
+                    <h3 class="font-semibold mb-5">
+                        Session information
+                    </h3>
+
+                    <div class="space-y-4 text-sm">
+
+                        <div class="flex justify-between">
+                            <span class="text-zinc-500">Mode</span>
+                            <span>{mode === 'video' ? 'Video' : 'Audio'}</span>
+                        </div>
+
+                        <div class="flex justify-between">
+                            <span class="text-zinc-500">Camera</span>
+                            <span class={stream && mode === 'video'
+                                ? 'text-emerald-400'
+                                : 'text-zinc-500'}>
+                                {stream && mode === 'video'
+                                    ? 'Active'
+                                    : 'Inactive'}
+                            </span>
+                        </div>
+
+                        <div class="flex justify-between">
+                            <span class="text-zinc-500">Microphone</span>
+                            <span class={stream
+                                ? 'text-emerald-400'
+                                : 'text-zinc-500'}>
+                                {stream ? 'Active' : 'Inactive'}
+                            </span>
+                        </div>
+
+                        <div class="border-t border-zinc-800 pt-4 flex justify-between">
+                            <span class="text-zinc-500">Recording format</span>
+                            <span>Automatic</span>
+                        </div>
+
+                    </div>
+
+                </section>
+
+                <!-- Datenschutz -->
+                <section class="bg-zinc-900 border border-zinc-800 rounded-2xl p-6">
+
+                    <div class="flex items-center gap-3 mb-3">
+                        <ShieldCheck size={22} class="text-emerald-400" />
+                        <h3 class="font-semibold">Privacy first</h3>
+                    </div>
+
+                    <p class="text-zinc-500 text-sm leading-relaxed">
+                        Your recordings stay in your browser.
+                        Nothing is uploaded to a server.
+                        Download your files directly to your device.
+                    </p>
+
+                </section>
+
+            </aside>
+
+        </div>
+
+        <!-- Aufnahmebibliothek -->
+        <section class="mt-10">
+
+            <div class="flex items-center justify-between mb-5">
+
+                <h2 class="text-xl font-semibold">
+                    Your recordings
+                </h2>
+
+                <span class="text-zinc-500 text-sm">
+                    {mediaUrl ? '1 recording' : '0 recordings'}
+                </span>
+
+            </div>
+
+            {#if mediaUrl}
+
+                <div class="bg-zinc-900 border border-zinc-800 rounded-2xl p-6">
+
+                    <div class="flex items-center gap-3 mb-5">
+
+                        <div class="bg-violet-500/10 text-violet-400 p-3 rounded-xl">
+
+                            {#if recordedMode === 'video'}
+                                <Video size={22} />
+                            {:else}
+                                <Mic size={22} />
+                            {/if}
+
+                        </div>
+
+                        <div>
+                            <p class="font-medium">{fileName}</p>
+
+                            <p class="text-zinc-500 text-xs mt-1">
+                                {fileFormat} · {fileSize}
+                            </p>
+                        </div>
+
+                    </div>
+
+                    {#if recordedMode === 'video'}
+
+                        <video
+                            src={mediaUrl}
+                            controls
+                            class="w-full max-h-96 bg-black rounded-xl"
+                        ></video>
+
+                    {:else}
+
+                        <audio
+                            src={mediaUrl}
+                            controls
+                            class="w-full"
+                        ></audio>
+
+                    {/if}
+
+                    <div class="flex gap-3 mt-5">
+
+                        <a
+                            href={mediaUrl}
+                            download={fileName}
+                            class="flex-1 bg-violet-600 hover:bg-violet-500 rounded-xl py-3 flex items-center justify-center gap-2 transition"
+                        >
+                            <Download size={18} />
+                            Download
+                        </a>
+
+                        <button
+                            onclick={deleteRecording}
+                            aria-label="Delete recording"
+                            title="Delete recording"
+                            class="bg-zinc-800 hover:bg-red-500/20 hover:text-red-400 rounded-xl px-5 transition"
+                        >
+                            <Trash2 size={19} />
+                        </button>
+
+                    </div>
+
+                </div>
 
             {:else}
 
-                <audio
-                    src={mediaUrl}
-                    controls
-                    class="w-full"
-                ></audio>
+                <div class="border border-dashed border-zinc-800 rounded-2xl py-14 flex flex-col items-center gap-3">
+
+                    <div class="bg-zinc-900 p-4 rounded-full text-zinc-500">
+                        <FolderOpen size={30} />
+                    </div>
+
+                    <p class="font-medium">No recordings yet</p>
+
+                    <p class="text-zinc-500 text-sm text-center px-4">
+                        Your recordings will appear here.
+                    </p>
+
+                </div>
 
             {/if}
 
-            <!-- Download -->
-            <a
-                href={mediaUrl}
-                download={fileName}
-                class="block bg-green-600 text-center px-5 py-3 rounded-lg mt-4"
-            >
-                Download {recordedMode === 'video' ? 'Video' : 'Audio'}
-            </a>
+        </section>
 
-        {/if}
+        <!-- Footer -->
+        <footer class="border-t border-zinc-800 mt-12 py-6 flex flex-wrap justify-between gap-3 text-xs text-zinc-500">
 
-    </div>
+            <span>© 2026 Media Studio</span>
 
-</main>
+            <span>Built with SvelteKit & MediaRecorder API</span>
+
+        </footer>
+
+    </main>
+
+</div>
