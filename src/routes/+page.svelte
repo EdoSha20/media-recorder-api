@@ -2,21 +2,10 @@
     import { onDestroy } from 'svelte';
 
     import {
-        AudioLines,
-        Video,
-        VideoOff,
-        Mic,
-        MicOff,
-        ShieldCheck,
-        Circle,
-        Square,
-        Download,
-        FolderOpen,
-        AlertCircle,
-        Trash2,
-        Pause,
-        Play,
-        Clock
+        AudioLines, Video, VideoOff, Mic, MicOff,
+        ShieldCheck, Circle, Square, Download,
+        FolderOpen, AlertCircle, Trash2, Pause,
+        Play, Clock, Pencil, Check, X, HardDrive
     } from 'lucide-svelte';
 
     let video;
@@ -32,20 +21,22 @@
     let processing = $state(false);
     let destroyed = false;
 
-    let mediaUrl = $state('');
-    let fileName = $state('');
-    let recordedMode = $state('video');
-    let fileSize = $state('');
-    let fileFormat = $state('');
+    // Aufnahmebibliothek
+    let recordings = $state([]);
+    let editingId = $state(null);
+    let newName = $state('');
+
+    let totalSize = $derived(
+        recordings.reduce((sum, item) => sum + item.size, 0)
+    );
 
     // Timer
     let seconds = $state(0);
-    let recordedDuration = $state(0);
     let timer;
     let startedAt = 0;
     let elapsed = 0;
 
-    // Sekunden als HH:MM:SS anzeigen
+    // Zeit formatieren
     function formatTime(seconds) {
         const h = Math.floor(seconds / 3600);
         const m = Math.floor(seconds / 60) % 60;
@@ -54,6 +45,19 @@
         return [h, m, s]
             .map(n => String(n).padStart(2, '0'))
             .join(':');
+    }
+
+    // Dateigröße formatieren
+    function formatSize(bytes) {
+        if (bytes < 1024) {
+            return bytes + ' B';
+        }
+
+        if (bytes < 1024 * 1024) {
+            return (bytes / 1024).toFixed(2) + ' KB';
+        }
+
+        return (bytes / 1024 / 1024).toFixed(2) + ' MB';
     }
 
     // Timer starten
@@ -153,36 +157,43 @@
                     type: recorder.mimeType || chunks[0]?.type
                 });
 
+                chunks = [];
+
                 if (blob.size === 0) {
                     error = 'The recording is empty.';
                     return;
                 }
 
-                if (mediaUrl) {
-                    URL.revokeObjectURL(mediaUrl);
-                }
+                let format;
 
-                mediaUrl = URL.createObjectURL(blob);
-                recordedMode = mode;
-                recordedDuration = seconds;
-
-                // Dateiformat bestimmen
                 if (blob.type.includes('mp4')) {
-                    fileFormat = mode === 'video' ? 'MP4' : 'M4A';
+                    format = mode === 'video' ? 'MP4' : 'M4A';
                 } else if (blob.type.includes('ogg')) {
-                    fileFormat = 'OGG';
+                    format = 'OGG';
                 } else {
-                    fileFormat = 'WEBM';
+                    format = 'WEBM';
                 }
 
-                fileName = `recording.${fileFormat.toLowerCase()}`;
+                // Neue Aufnahme erstellen
+                const item = {
+                    id: crypto.randomUUID(),
+                    name: mode === 'video'
+                        ? 'Video recording'
+                        : 'Audio recording',
+                    mode: mode,
+                    url: URL.createObjectURL(blob),
+                    format: format,
+                    size: blob.size,
+                    duration: seconds,
+                    date: new Date()
+                };
 
-                fileSize = (blob.size / 1024 / 1024).toFixed(2) + ' MB';
+                // Neueste Aufnahme zuerst anzeigen
+                recordings = [item, ...recordings];
             };
 
             recorder.start();
             recording = true;
-
             startTimer();
 
         } catch {
@@ -213,17 +224,49 @@
         }
     }
 
-    // Aufnahme löschen
-    function deleteRecording() {
-        if (mediaUrl) {
-            URL.revokeObjectURL(mediaUrl);
+    // Aufnahme umbenennen
+    function startRename(item) {
+        editingId = item.id;
+        newName = item.name;
+    }
+
+    // Neuen Namen speichern
+    function saveRename(item) {
+        if (newName.trim()) {
+            item.name = newName.trim();
         }
 
-        mediaUrl = '';
-        fileName = '';
-        fileSize = '';
-        fileFormat = '';
-        recordedDuration = 0;
+        editingId = null;
+    }
+
+    // Einzelne Aufnahme löschen
+    function deleteRecording(item) {
+        URL.revokeObjectURL(item.url);
+
+        recordings = recordings.filter(
+            recording => recording.id !== item.id
+        );
+
+        if (editingId === item.id) {
+            editingId = null;
+        }
+    }
+
+    // Alle Aufnahmen löschen
+    function clearRecordings() {
+        recordings.forEach(item => {
+            URL.revokeObjectURL(item.url);
+        });
+
+        recordings = [];
+        editingId = null;
+    }
+
+    // Löschen bestätigen
+    function confirmClear() {
+        if (confirm('Delete all recordings?')) {
+            clearRecordings();
+        }
     }
 
     // Ressourcen freigeben
@@ -233,12 +276,13 @@
         stopRecording();
         stopTimer();
         stopMedia();
-        deleteRecording();
+        clearRecordings();
     });
 </script>
 
 <svelte:head>
     <title>Media Studio — Recording Workspace</title>
+
     <meta
         name="description"
         content="Record, preview and download audio and video."
@@ -304,7 +348,7 @@
                     New recording
                 </h3>
 
-                <!-- Modus auswählen -->
+                <!-- Aufnahmemodus -->
                 <div class="grid grid-cols-2 gap-2 bg-zinc-950 p-1.5 rounded-xl mb-6">
 
                     <button
@@ -425,7 +469,6 @@
 
                     {/if}
 
-                    <!-- Aufnahmeindikator -->
                     {#if recording && !processing}
 
                         <div class="absolute top-4 left-4 px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-2
@@ -445,7 +488,7 @@
 
                 </div>
 
-                <!-- Aufnahmetimer -->
+                <!-- Timer -->
                 <div class="text-center mt-6">
 
                     <p class="text-xs uppercase tracking-widest text-zinc-500 mb-2">
@@ -468,7 +511,6 @@
                 <!-- Aufnahme-Steuerung -->
                 <div class="flex items-center justify-center gap-3 sm:gap-5 mt-6">
 
-                    <!-- Gerät aktivieren -->
                     <button
                         onclick={() => stream ? stopMedia() : startMedia()}
                         disabled={recording || starting || processing}
@@ -478,26 +520,21 @@
                     >
 
                         {#if mode === 'video'}
-
                             {#if stream}
                                 <Video size={21} />
                             {:else}
                                 <VideoOff size={21} />
                             {/if}
-
                         {:else}
-
                             {#if stream}
                                 <Mic size={21} />
                             {:else}
                                 <MicOff size={21} />
                             {/if}
-
                         {/if}
 
                     </button>
 
-                    <!-- Aufnahme starten -->
                     <button
                         onclick={startRecording}
                         disabled={!stream || recording || processing}
@@ -512,7 +549,6 @@
                         />
                     </button>
 
-                    <!-- Pause und Resume -->
                     <button
                         onclick={togglePause}
                         disabled={!recording || processing}
@@ -532,7 +568,6 @@
 
                     </button>
 
-                    <!-- Aufnahme stoppen -->
                     <button
                         onclick={stopRecording}
                         disabled={!recording || processing}
@@ -549,7 +584,6 @@
                     Enable device · Record · Pause · Stop
                 </p>
 
-                <!-- Fehlermeldung -->
                 {#if error}
 
                     <div role="alert" class="mt-5 bg-red-500/10 border border-red-500/20 text-red-400 p-4 rounded-xl flex items-center gap-3 text-sm">
@@ -628,7 +662,7 @@
                     <p class="text-zinc-500 text-sm leading-relaxed">
                         Your recordings stay in your browser.
                         Nothing is uploaded to a server.
-                        Download your files directly to your device.
+                        Download your recordings before closing this page.
                     </p>
 
                 </section>
@@ -640,92 +674,210 @@
         <!-- Aufnahmebibliothek -->
         <section class="mt-10">
 
-            <div class="flex items-center justify-between mb-5">
+            <div class="flex flex-wrap items-center justify-between gap-4 mb-6">
 
-                <h2 class="text-xl font-semibold">
-                    Your recordings
-                </h2>
+                <div>
+                    <h2 class="text-2xl font-semibold">
+                        Your recordings
+                    </h2>
 
-                <span class="text-zinc-500 text-sm">
-                    {mediaUrl ? '1 recording' : '0 recordings'}
-                </span>
+                    <p class="text-zinc-500 text-sm mt-1">
+                        Manage your captured moments.
+                    </p>
+                </div>
+
+                {#if recordings.length > 0}
+
+                    <button
+                        onclick={confirmClear}
+                        class="flex items-center gap-2 bg-zinc-800 hover:bg-red-500/20 hover:text-red-400 px-4 py-2.5 rounded-xl text-sm transition"
+                    >
+                        <Trash2 size={17} />
+                        Clear all
+                    </button>
+
+                {/if}
 
             </div>
 
-            {#if mediaUrl}
+            <!-- Statistiken -->
+            <div class="grid grid-cols-2 gap-4 mb-6">
 
-                <div class="bg-zinc-900 border border-zinc-800 rounded-2xl p-6">
+                <div class="bg-zinc-900 border border-zinc-800 rounded-2xl p-5">
 
-                    <div class="flex items-center gap-3 mb-5">
+                    <FolderOpen size={22} class="text-violet-400 mb-3" />
 
-                        <div class="bg-violet-500/10 text-violet-400 p-3 rounded-xl">
+                    <p class="text-zinc-500 text-sm">
+                        Total recordings
+                    </p>
 
-                            {#if recordedMode === 'video'}
-                                <Video size={22} />
-                            {:else}
-                                <Mic size={22} />
-                            {/if}
+                    <p class="text-3xl font-semibold mt-1">
+                        {recordings.length}
+                    </p>
 
-                        </div>
+                </div>
 
-                        <div>
-                            <p class="font-medium">{fileName}</p>
+                <div class="bg-zinc-900 border border-zinc-800 rounded-2xl p-5">
 
-                            <div class="flex flex-wrap items-center gap-2 text-zinc-500 text-xs mt-1">
+                    <HardDrive size={22} class="text-violet-400 mb-3" />
 
-                                <span>{fileFormat}</span>
-                                <span>·</span>
-                                <span>{fileSize}</span>
-                                <span>·</span>
+                    <p class="text-zinc-500 text-sm">
+                        Total storage
+                    </p>
 
-                                <Clock size={13} />
+                    <p class="text-3xl font-semibold mt-1">
+                        {formatSize(totalSize)}
+                    </p>
 
-                                <span>{formatTime(recordedDuration)}</span>
+                </div>
+
+            </div>
+
+            {#if recordings.length > 0}
+
+                <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-5">
+
+                    {#each recordings as item (item.id)}
+
+                        <article class="bg-zinc-900 border border-zinc-800 rounded-2xl p-5 min-w-0">
+
+                            <!-- Aufnahmeinformationen -->
+                            <div class="flex items-start gap-3 mb-5">
+
+                                <div class="bg-violet-500/10 text-violet-400 p-3 rounded-xl">
+
+                                    {#if item.mode === 'video'}
+                                        <Video size={22} />
+                                    {:else}
+                                        <Mic size={22} />
+                                    {/if}
+
+                                </div>
+
+                                <div class="flex-1 min-w-0">
+
+                                    {#if editingId === item.id}
+
+                                        <div class="flex items-center gap-2">
+
+                                            <input
+                                                bind:value={newName}
+                                                aria-label="Recording name"
+                                                class="w-full min-w-0 bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-sm"
+                                            />
+
+                                            <button
+                                                onclick={() => saveRename(item)}
+                                                aria-label="Save name"
+                                                class="text-emerald-400"
+                                            >
+                                                <Check size={18} />
+                                            </button>
+
+                                            <button
+                                                onclick={() => editingId = null}
+                                                aria-label="Cancel rename"
+                                                class="text-zinc-500"
+                                            >
+                                                <X size={18} />
+                                            </button>
+
+                                        </div>
+
+                                    {:else}
+
+                                        <div class="flex items-center gap-2">
+
+                                            <p class="font-medium truncate">
+                                                {item.name}
+                                            </p>
+
+                                            <button
+                                                onclick={() => startRename(item)}
+                                                aria-label="Rename recording"
+                                                title="Rename recording"
+                                                class="text-zinc-500 hover:text-violet-400"
+                                            >
+                                                <Pencil size={15} />
+                                            </button>
+
+                                        </div>
+
+                                    {/if}
+
+                                    <p class="text-zinc-500 text-xs mt-2">
+                                        {item.format} · {formatSize(item.size)}
+                                    </p>
+
+                                    <div class="flex items-center gap-1.5 text-zinc-500 text-xs mt-1">
+                                        <Clock size={12} />
+                                        {formatTime(item.duration)}
+                                    </div>
+
+                                    <p class="text-zinc-500 text-xs mt-1">
+                                        {item.date.toLocaleString()}
+                                    </p>
+
+                                </div>
 
                             </div>
-                        </div>
 
-                    </div>
+                            <!-- Aufnahme abspielen -->
+                            {#if item.mode === 'video'}
 
-                    {#if recordedMode === 'video'}
+                                <video
+                                    src={item.url}
+                                    controls
+                                    preload="metadata"
+                                    class="w-full aspect-video bg-black rounded-xl"
+                                ></video>
 
-                        <video
-                            src={mediaUrl}
-                            controls
-                            class="w-full max-h-96 bg-black rounded-xl"
-                        ></video>
+                            {:else}
 
-                    {:else}
+                                <div class="aspect-video bg-zinc-950 rounded-xl flex flex-col items-center justify-center gap-4 p-3">
 
-                        <audio
-                            src={mediaUrl}
-                            controls
-                            class="w-full"
-                        ></audio>
+                                    <AudioLines
+                                        size={38}
+                                        class="text-violet-400"
+                                    />
 
-                    {/if}
+                                    <audio
+                                        src={item.url}
+                                        controls
+                                        preload="metadata"
+                                        class="w-full"
+                                    ></audio>
 
-                    <div class="flex gap-3 mt-5">
+                                </div>
 
-                        <a
-                            href={mediaUrl}
-                            download={fileName}
-                            class="flex-1 bg-violet-600 hover:bg-violet-500 rounded-xl py-3 flex items-center justify-center gap-2 transition"
-                        >
-                            <Download size={18} />
-                            Download
-                        </a>
+                            {/if}
 
-                        <button
-                            onclick={deleteRecording}
-                            aria-label="Delete recording"
-                            title="Delete recording"
-                            class="bg-zinc-800 hover:bg-red-500/20 hover:text-red-400 rounded-xl px-5 transition"
-                        >
-                            <Trash2 size={19} />
-                        </button>
+                            <!-- Download und Löschen -->
+                            <div class="flex gap-3 mt-5">
 
-                    </div>
+                                <a
+                                    href={item.url}
+                                    download={`${item.name}.${item.format.toLowerCase()}`}
+                                    class="flex-1 bg-violet-600 hover:bg-violet-500 rounded-xl py-3 flex items-center justify-center gap-2 transition text-sm"
+                                >
+                                    <Download size={17} />
+                                    Download
+                                </a>
+
+                                <button
+                                    onclick={() => deleteRecording(item)}
+                                    aria-label="Delete recording"
+                                    title="Delete recording"
+                                    class="bg-zinc-800 hover:bg-red-500/20 hover:text-red-400 rounded-xl px-4 transition"
+                                >
+                                    <Trash2 size={18} />
+                                </button>
+
+                            </div>
+
+                        </article>
+
+                    {/each}
 
                 </div>
 
