@@ -462,6 +462,10 @@
 
                 recordings = [item, ...recordings];
 
+// Timer zurücksetzen
+seconds = 0;
+elapsed = 0;
+
                 selectedId = item.id;
                 workspace = 'playback';
 
